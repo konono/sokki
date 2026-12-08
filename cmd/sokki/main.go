@@ -45,6 +45,10 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "mcp" {
 		os.Exit(runMCP(os.Args[2:]))
 	}
+	// `sokki eval` は正解付き音声で backend を採点する (設定ファイル・音声デバイスは使わない)。
+	if len(os.Args) > 1 && os.Args[1] == "eval" {
+		os.Exit(runEval(os.Args[2:]))
+	}
 
 	defaults := config.Default()
 	cfg := defaults
@@ -62,10 +66,12 @@ func main() {
 	fs.StringVar(&profileName, "profile", "", "設定ファイル内の profile.NAME を選択")
 	fs.StringVar(&cfg.Device, "device", cfg.Device, "入力デバイス名 (avfoundation)")
 	fs.StringVar(&cfg.Model, "model", "", "ggml モデルのパス (既定: talknote の large-v3-turbo)")
-	fs.StringVar(&cfg.Backend, "backend", cfg.Backend, "認識 backend: whisper / qwen")
+	fs.StringVar(&cfg.Backend, "backend", cfg.Backend, "認識 backend: whisper / qwen / cohere")
 	fs.StringVar(&cfg.FinalStrategy, "final-strategy", cfg.FinalStrategy, "確定文の処理: hybrid / whole")
 	fs.StringVar(&cfg.QwenPython, "qwen-python", "", "Qwen 用の隔離 Python 実行ファイル (絶対パス)")
 	fs.StringVar(&cfg.QwenModel, "qwen-model", "", "ローカル Qwen3-ASR モデルディレクトリ (絶対パス)")
+	fs.StringVar(&cfg.CoherePython, "cohere-python", "", "Cohere 用の隔離 Python 実行ファイル (絶対パス、試験的)")
+	fs.StringVar(&cfg.CohereModel, "cohere-model", "", "ローカル Cohere Transcribe 2 モデルディレクトリ (絶対パス、試験的)")
 	fs.StringVar(&cfg.Language, "lang", cfg.Language, "認識する言語")
 	fs.StringVar(&cfg.Language, "l", cfg.Language, "認識する言語 (--lang の短縮形)")
 	fs.StringVar(&cfg.OutputDir, "out", cfg.OutputDir, "文字起こしの保存先ディレクトリ")
@@ -110,6 +116,7 @@ func main() {
   sokki version                          # バージョン表示
   sokki profiles [--config FILE]         # 設定ファイル内のprofile一覧
   sokki mcp                              # AI (MCP) 用の stdio サーバー
+  sokki eval run|report                  # 正解付き音声で認識精度を比較
 
 例:
   sokki                                  # 設定したデバイスから文字起こし
