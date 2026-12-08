@@ -292,7 +292,7 @@ AI から使う場合は「[AI と連携する（MCP）](#ai-と連携するmcp)
 - **確定結果**（時刻付きの通常行）だけがファイルに保存されます
 - **暫定結果**（`…` で始まる灰色の行）は表示のみで、保存されません
 - 暫定文は**後続の音声を受けて書き直されます**。確定時には同じ発話区間を
-  既定のhybridでは全体と短い区間の両方で認識するため、暫定文と内容が異なる場合があります
+  hybrid（whisper / qwen の既定）では全体と短い区間の両方で認識するため、暫定文と内容が異なる場合があります
 
 ### 保存先
 
@@ -409,7 +409,7 @@ HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_DATASETS_OFFLINE=1 \
 ```
 
 - Pythonとモデルは**絶対パス**で指定します（YAMLでは `transcription.cohere_python` / `cohere_model`）。
-- `--final-strategy` は `hybrid`（既定）/ `whole` のどちらも使えます。
+- `--final-strategy` を省略すると `whole`（区間全体を1回認識）になります。録音時と同じ経路で測ると hybrid より精度・速度とも良いためです。`--final-strategy hybrid` も指定できます。
 
 <a id="setup-claude"></a>
 
@@ -559,7 +559,7 @@ capture:
   device: "Conference Output"  # `sokki list` で確認した名前
 transcription:
   backend: whisper              # whisper (既定) / qwen / cohere (試験的)
-  final_strategy: hybrid        # hybrid (既定) / whole
+  # final_strategy: hybrid      # hybrid / whole。省略時は cohere が whole、それ以外は hybrid
   language: ja                 # ja / en / auto
   model: ""                    # 空なら既定の探索順
   # Qwen 利用時のみ絶対パスで指定
@@ -797,7 +797,7 @@ transcription:
 | `--device` | `Conference Output` | 入力デバイス名 |
 | `--model` | 自動探索 | ggml モデルのパス |
 | `--backend` | `whisper` | `whisper` / `qwen` / `cohere`（試験的。[Cohere](#setup-cohere)参照） |
-| `--final-strategy` | `hybrid` | `hybrid` (全体+分割/C7) / `whole` (全体1回) |
+| `--final-strategy` | `cohere` は `whole`、それ以外は `hybrid` | `hybrid` (全体+分割/C7) / `whole` (全体1回) |
 | `--qwen-python` | — | Qwen 用の隔離 Python 実行ファイルの絶対パス |
 | `--qwen-model` | — | ローカル Qwen3-ASR BF16 モデルディレクトリの絶対パス |
 | `--cohere-python` | — | Cohere 用の隔離 Python 実行ファイルの絶対パス（試験的） |
@@ -857,7 +857,7 @@ transcription:
 | 発話が **12 秒**続く | 発話区間を区切って確定・保存 |
 
 - 暫定行は**常に 1 行**で、端末幅に収まるよう直近の発話側を残して表示します
-- 暫定行は**ファイルに保存しません**。既定のhybridでは確定時に音声全体と、音の小さい境目で約 5 秒ずつに分けた区間も認識します。wholeでは区間全体だけを認識します。両方の結果を照合して省かれた発話を補います。分割した音声は重複しません
+- 暫定行は**ファイルに保存しません**。hybrid（whisper / qwen の既定）では確定時に音声全体と、音の小さい境目で約 5 秒ずつに分けた区間も認識します。wholeでは区間全体だけを認識します。両方の結果を照合して省かれた発話を補います。分割した音声は重複しません
 - 出力をリダイレクトした場合（非 TTY）は、暫定行を出さず確定行だけを出します
 - 推論が表示間隔に追いつかないときは、**古い暫定を捨てて最新を優先**します。
   確定結果の保存を優先します。処理が長時間滞って保存できなかった区間があれば、
@@ -1176,7 +1176,7 @@ Ollama の背景準備または保持更新が失敗した場合は、自動再�
   → ffmpeg (avfoundation, -ac 1 で Ch1&2 を統合, 16 kHz s16le)
   → 無音区間検出 (VAD) で発話区間を作る
   → 選択した backend (既定: whisper-server、明示指定: Qwen worker) で認識
-  → 選択した確定処理 (既定: 全体+分割/C7のhybrid、wholeは全体1回)
+  → 選択した確定処理 (既定: cohere は全体1回の whole、それ以外は全体+分割/C7の hybrid)
   → 重複・無音由来の定型句を除去 → ターミナル表示 + ファイル追記
 ```
 

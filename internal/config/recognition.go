@@ -16,6 +16,18 @@ const (
 	FinalWhole     = "whole"
 )
 
+// DefaultFinalStrategy は final_strategy を指定しなかったときの確定処理を返す。
+//
+// Cohere は区間全体を 1 回認識する whole のほうが精度・速度とも良い
+// (FLEURS ja を録音時と同じ経路で測った結果: CER 3.65% vs hybrid 4.08%)。
+// それ以外の backend は従来どおり hybrid。
+func DefaultFinalStrategy(backend string) string {
+	if backend == BackendCohere {
+		return FinalWhole
+	}
+	return FinalHybrid
+}
+
 // ValidateRecognition はバックエンドと確定処理を、音声入力を開く前に検証する。
 func (c Config) ValidateRecognition() error {
 	if !slices.Contains([]string{BackendWhisper, BackendQwen, BackendCohere}, c.Backend) {

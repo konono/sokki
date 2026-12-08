@@ -37,8 +37,9 @@ transcription:
   # 既定は whisper。Qwen を明示選択する場合は qwen、Cohere Transcribe 2 (試験的) は cohere にする。
   backend: whisper
 
-  # hybrid: 全体と分割/C7を合流 (既定)。whole: 全体を1回だけ認識。
-  final_strategy: hybrid
+  # hybrid: 全体と分割/C7を合流。whole: 全体を1回だけ認識。
+  # 省略すると backend に合わせて選ぶ (cohere は whole、それ以外は hybrid)。
+  # final_strategy: hybrid
 
   # Qwen を使う場合のみ、別途作成した隔離 Python とローカル BF16 モデルを
   # 絶対パスで指定する。起動時の自動ダウンロードは行わない。

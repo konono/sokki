@@ -45,7 +45,7 @@ type Config struct {
 
 	// 推論バックエンド
 	Backend       string // whisper (既定) / qwen / cohere
-	FinalStrategy string // hybrid (既定) / whole
+	FinalStrategy string // hybrid / whole (未指定なら DefaultFinalStrategy)
 	QwenPython    string // Qwen 専用の隔離 Python 実行ファイル
 	QwenModel     string // ローカルの Qwen3-ASR モデルディレクトリ
 	CoherePython  string // Cohere 専用の隔離 Python 実行ファイル

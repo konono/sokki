@@ -65,6 +65,11 @@ func resolve(base, parsed Config, fs *flag.FlagSet, file, selected *File) Config
 		}
 	}
 
+	// final_strategy をどこでも指定していなければ、backend に合った既定を使う。
+	if !explicit["final-strategy"] && !file.setsFinalStrategy() && !selected.setsFinalStrategy() {
+		out.FinalStrategy = DefaultFinalStrategy(out.Backend)
+	}
+
 	// YAML に無い (CLI 専用の) 設定は、解析後の値をそのまま使う。
 	out.ShowInterim = parsed.ShowInterim
 	out.Threads = parsed.Threads
@@ -105,4 +110,9 @@ func ValidateLLMFlags(fs *flag.FlagSet) error {
 		}
 	}
 	return nil
+}
+
+// setsFinalStrategy は設定ファイル (またはその profile) が final_strategy を指定したか。
+func (f *File) setsFinalStrategy() bool {
+	return f != nil && f.Transcription != nil && f.Transcription.FinalStrategy != nil
 }
