@@ -14,6 +14,7 @@ var yamlBackedFlags = map[string]func(dst, src *Config){
 	"final-strategy": func(dst, src *Config) { dst.FinalStrategy = src.FinalStrategy },
 	"qwen-python":    func(dst, src *Config) { dst.QwenPython = src.QwenPython },
 	"qwen-model":     func(dst, src *Config) { dst.QwenModel = src.QwenModel },
+	"reazon-model":   func(dst, src *Config) { dst.ReazonModel = src.ReazonModel },
 	"lang":           func(dst, src *Config) { dst.Language = src.Language },
 	"l":              func(dst, src *Config) { dst.Language = src.Language },
 	"out":            func(dst, src *Config) { dst.OutputDir = src.OutputDir },

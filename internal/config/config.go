@@ -44,10 +44,11 @@ type Config struct {
 	InterimInterval time.Duration
 
 	// 推論バックエンド
-	Backend       string // whisper (既定) / qwen
+	Backend       string // whisper (既定) / qwen / reazonspeech
 	FinalStrategy string // hybrid (既定) / whole
 	QwenPython    string // Qwen 専用の隔離 Python 実行ファイル
 	QwenModel     string // ローカルの Qwen3-ASR モデルディレクトリ
+	ReazonModel   string // sherpa-onnx 形式の ReazonSpeech モデルディレクトリ
 	ServerURL     string // 指定時は起動済み whisper-server を利用する
 	ServerBin     string
 	FFmpegBin     string

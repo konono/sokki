@@ -1,9 +1,17 @@
 BIN := bin/sokki
+SHERPA_BIN := bin/sokki-sherpa
 
-.PHONY: build run test test-e2e fmt vet clean
+.PHONY: build build-sherpa run test test-sherpa test-e2e fmt vet clean
 
 build:
 	go build -o $(BIN) ./cmd/sokki
+
+## ReazonSpeech (sherpa-onnx, cgo) 付き。dylib は Go のモジュールキャッシュから読む
+build-sherpa:
+	CGO_ENABLED=1 go build -tags sherpa -o $(SHERPA_BIN) ./cmd/sokki
+
+test-sherpa:
+	CGO_ENABLED=1 go test -tags sherpa ./internal/reazon/ ./internal/app/ ./internal/eval/
 
 run: build
 	./$(BIN)

@@ -51,6 +51,7 @@ type TranscriptionSection struct {
 	FinalStrategy *strValue `yaml:"final_strategy"`
 	QwenPython    *strValue `yaml:"qwen_python"`
 	QwenModel     *strValue `yaml:"qwen_model"`
+	ReazonModel   *strValue `yaml:"reazon_model"`
 }
 
 // SummarySection は自動要約の設定。
@@ -189,6 +190,7 @@ func (f *File) validate(path string) error {
 		}{
 			{"backend", tr.Backend}, {"final_strategy", tr.FinalStrategy},
 			{"qwen_python", tr.QwenPython}, {"qwen_model", tr.QwenModel},
+			{"reazon_model", tr.ReazonModel},
 		} {
 			if err := requireNonBlank(path, "transcription."+entry.key, entry.value); err != nil {
 				return err
@@ -298,6 +300,7 @@ func (f *File) Apply(cfg *Config) {
 		setString(t.FinalStrategy, &cfg.FinalStrategy)
 		setString(t.QwenPython, &cfg.QwenPython)
 		setString(t.QwenModel, &cfg.QwenModel)
+		setString(t.ReazonModel, &cfg.ReazonModel)
 		// model: "" は継承した値を消し、既定の探索順を使う。
 		setString(t.Model, &cfg.Model)
 	}
@@ -384,7 +387,7 @@ func configHint() string {
 // transcription.model だけは空 (既定の探索順) を許可するため含めない。
 var nonNullKeys = map[string][]string{
 	"capture":       {"device", "type"},
-	"transcription": {"language", "backend", "final_strategy", "qwen_python", "qwen_model"},
+	"transcription": {"language", "backend", "final_strategy", "qwen_python", "qwen_model", "reazon_model"},
 	"translation":   {"mode", "model", "ollama_url"},
 	"output":        {"directory"},
 	"summary": {"enabled", "provider", "ollama_url", "min_new_lines",

@@ -13,6 +13,7 @@ import (
 	"github.com/konono/sokki/internal/audio"
 	"github.com/konono/sokki/internal/board"
 	"github.com/konono/sokki/internal/config"
+	"github.com/konono/sokki/internal/reazon"
 	"github.com/konono/sokki/internal/session"
 	"github.com/konono/sokki/internal/transcript"
 	"github.com/konono/sokki/internal/translation"
@@ -50,6 +51,9 @@ func Run(ctx context.Context, cfg config.Config, con *ui.Console) error {
 	}
 	if err := cfg.ValidateTranslation(); err != nil {
 		return fail(err)
+	}
+	if cfg.Backend == config.BackendReazon && !reazon.Available {
+		return fail(reazon.ErrNotBuilt)
 	}
 	if cfg.Backend == config.BackendWhisper {
 		if err := whisper.ValidateLocalURL(cfg.ServerURL); err != nil {

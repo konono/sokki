@@ -35,6 +35,7 @@ capture:
 
 transcription:
   # 既定は whisper。Qwen を明示選択する場合は qwen にする。
+  # reazonspeech は試験的 (make build-sherpa で作ったバイナリのみ。README「認識精度の比較」参照)。
   backend: whisper
 
   # hybrid: 全体と分割/C7を合流 (既定)。whole: 全体を1回だけ認識。
@@ -45,6 +46,9 @@ transcription:
   # Qwen 用に切り替えるときは下の model: "" を維持する。
   # qwen_python: "/Users/you/.venvs/sokki-qwen/bin/python"
   # qwen_model: "/Users/you/models/Qwen3-ASR-1.7B-bf16"
+
+  # ReazonSpeech を使う場合のみ、sherpa-onnx 形式のモデルディレクトリを絶対パスで指定する。
+  # reazon_model: "/Users/you/models/sherpa-onnx-zipformer-ja-en-reazonspeech-2025-01-17"
 
   # 認識する言語。空欄にはできません (使わないなら行ごと削除)。
   #   ja    日本語のみ (既定・日本語会議で最も安定)

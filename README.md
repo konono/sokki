@@ -514,13 +514,15 @@ capture:
   type: device                 # 現在は "device" のみ
   device: "Conference Output"  # `sokki list` で確認した名前
 transcription:
-  backend: whisper              # whisper (既定) / qwen
+  backend: whisper              # whisper (既定) / qwen / reazonspeech (試験的)
   final_strategy: hybrid        # hybrid (既定) / whole
   language: ja                 # ja / en / auto
   model: ""                    # 空なら既定の探索順
   # Qwen 利用時のみ絶対パスで指定
   # qwen_python: "/Users/you/.venvs/sokki-qwen/bin/python"
   # qwen_model: "/Users/you/models/Qwen3-ASR-1.7B-bf16"
+  # ReazonSpeech 利用時のみ (make build-sherpa のバイナリが必要)
+  # reazon_model: "/Users/you/models/sherpa-onnx-zipformer-ja-en-reazonspeech-2025-01-17"
 output:
   directory: transcripts
 ```
@@ -749,7 +751,7 @@ transcription:
 | `--profile` | 無効 | 読み込む設定ファイルのトップレベル `profile.NAME` を必須選択。`--config FILE` と併用可 |
 | `--device` | `Conference Output` | 入力デバイス名 |
 | `--model` | 自動探索 | ggml モデルのパス |
-| `--backend` | `whisper` | `whisper` / `qwen` |
+| `--backend` | `whisper` | `whisper` / `qwen` / `reazonspeech`（試験的。[認識精度の比較](#asr-eval)参照） |
 | `--final-strategy` | `hybrid` | `hybrid` (全体+分割/C7) / `whole` (全体1回) |
 | `--qwen-python` | — | Qwen 用の隔離 Python 実行ファイルの絶対パス |
 | `--qwen-model` | — | ローカル Qwen3-ASR BF16 モデルディレクトリの絶対パス |
@@ -1182,6 +1184,75 @@ Ollama の背景準備または保持更新が失敗した場合は、自動再�
 pgrep -fl 'ffmpeg.*avfoundation|whisper-server'   # 残留確認
 pkill -f 'ffmpeg.*avfoundation'; pkill -f whisper-server   # 後始末
 ```
+
+<a id="asr-eval"></a>
+
+## 認識精度の比較 (sokki eval) と ReazonSpeech（試験的）
+
+`sokki eval` は、人手の正解テキスト付きの公開音声データで backend を自動採点します。
+聞き取りや正解データ作りは不要です。sokki 本体と同じ経路で backend を起動し、
+文字誤り率（CER）と処理速度（RTF、処理時間 ÷ 音声長）を出します。
+
+### 試験的な ReazonSpeech backend
+
+`--backend reazonspeech` は、ReazonSpeech k2 Zipformer（Apache-2.0）を
+[sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx) で動かす日本語専用の backend です。
+CPU で動き、Python は不要です。採用するかどうかを決めるための評価用で、制約があります。
+
+- cgo が必要なため、通常の `make build` や配布版には入っていません。`make build-sherpa` で
+  `bin/sokki-sherpa` を作ったときだけ使えます（通常版で選ぶとビルド方法を案内して終了します）。
+- `bin/sokki-sherpa` は、ビルドしたマシンの Go モジュールキャッシュにある dylib
+  （`libsherpa-onnx-c-api.dylib` / `libonnxruntime.dylib`）を実行時に読みます。
+  `go clean -modcache` をしたり別のマシンへコピーしたりすると起動できません。
+  そのマシンで作り直してください。
+- 句読点を出力しません。また、ホットワード・`--prompt` は使えません。
+
+モデル（約440MB）を取得します。
+
+```sh
+mkdir -p ~/.cache/sokki-eval/models && cd ~/.cache/sokki-eval/models
+curl -LO https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/sherpa-onnx-zipformer-ja-en-reazonspeech-2025-01-17.tar.bz2
+tar xjf sherpa-onnx-zipformer-ja-en-reazonspeech-2025-01-17.tar.bz2
+```
+
+### FLEURS（日本語）で比較する
+
+[google/fleurs](https://huggingface.co/datasets/google/fleurs)（CC BY 4.0）の
+日本語 test（650 発話、読み上げ音声）を取得します。データはリポジトリに入れません。
+
+```sh
+mkdir -p ~/.cache/sokki-eval/fleurs-ja && cd ~/.cache/sokki-eval/fleurs-ja
+curl -LO https://huggingface.co/datasets/google/fleurs/resolve/main/data/ja_jp/test.tsv
+curl -LO https://huggingface.co/datasets/google/fleurs/resolve/main/data/ja_jp/audio/test.tar.gz
+tar xzf test.tar.gz   # test/ に WAV が展開される
+```
+
+backend ごとに採点し、結果を比較します（`--limit 20` で先に少数だけ試せます）。
+
+```sh
+F=~/.cache/sokki-eval/fleurs-ja; R=~/.cache/sokki-eval/results
+./bin/sokki-sherpa eval run --fleurs $F --backend reazonspeech \
+  --reazon-model ~/.cache/sokki-eval/models/sherpa-onnx-zipformer-ja-en-reazonspeech-2025-01-17 \
+  --out $R/reazonspeech.jsonl
+./bin/sokki-sherpa eval run --fleurs $F --backend whisper \
+  --model /absolute/path/to/ggml-large-v3-turbo.bin --out $R/whisper.jsonl
+./bin/sokki-sherpa eval run --fleurs $F --backend qwen \
+  --qwen-python /absolute/path/to/python --qwen-model /absolute/path/to/model --out $R/qwen.jsonl
+./bin/sokki eval report $R/whisper.jsonl $R/reazonspeech.jsonl $R/qwen.jsonl
+```
+
+`report` は 1 つ目を基準に、同じ発話どうしで CER の差と 95% 区間
+（発話単位の paired bootstrap）を出し、区間が 0 をまたぐかで「有意差あり／誤差の範囲」を判定します。
+
+- 採点前に NFKC・小文字化・句読点/記号/空白の除去で表記を揃えます。漢数字と算用数字
+  （「一つ」と「1つ」）、漢字とかなの違いは揃えないため、CER の絶対値より backend どうしの差を見てください。
+- 音声の読込や認識に失敗した発話は「全文字削除」として数えます（除外すると落ちやすい backend が有利になるため）。
+- `--out` は全発話を処理できたときだけ作られます。途中で止まると `<out>.partial` が残り、
+  発話集合が揃わない結果どうしは `report --partial` を付けない限り比較しません。
+- 発話は 1 本ずつ丸ごと backend に渡します。録音時の VAD による区切り・暫定表示・
+  `final_strategy` は通らないため、録音時の体感とは差があります。
+- FLEURS は Wikipedia 文の読み上げで、会議の話し言葉・複数話者・雑音は含みません。
+  自前の音声で測る場合は「音声パス<TAB>正解」の TSV を `--manifest` に渡します。
 
 ## テスト
 
