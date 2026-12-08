@@ -37,6 +37,10 @@ type Config struct {
 	Preroll         time.Duration
 	VADFloorRatio   float64
 	VADAbsThreshold float64
+	VADReleaseRatio float64       // 発話中の無音判定を区間の声の大きさ比で行う (0 で無効)
+	VADMinVoiced    time.Duration // 確定に必要な有声音の長さ (0 で無効)
+	VADInitialFloor float64       // 雑音床の初期値 (0 なら VADAbsThreshold)
+	VADVoicedOnset  bool          // 周期を持つ音は雑音床によらず発話とみなす
 
 	// 暫定表示
 	ShowInterim     bool
@@ -101,8 +105,15 @@ func Default() Config {
 		MaxSegment:    12 * time.Second,
 		Preroll:       300 * time.Millisecond,
 		VADFloorRatio: 3.0,
-		// 静かな会議音声も拾えるよう、実機で確認した 0.006 より低い値にする。
-		VADAbsThreshold: 0.004,
+		// 下限しきい値は小さい声 (約 -60 dBFS) も拾えるよう低くし、雑音は次の仕組みで
+		// 抑える: 雑音床は 0.004 から始めて静かな入力では速く下げる、発話中は区間の
+		// 声より 20 dB 小さい音を無音とする、母音 (有声音) を 100ms 含まない区間は捨てる、
+		// 雑音床に届かない小さい声も母音なら拾う。
+		VADAbsThreshold: 0.0002,
+		VADReleaseRatio: 0.1,
+		VADMinVoiced:    100 * time.Millisecond,
+		VADInitialFloor: 0.004,
+		VADVoicedOnset:  true,
 		ShowInterim:     true,
 		// 発話開始から約 1 秒で最初の暫定表示、以後約 1 秒ごとに
 		// 発話開始からの音声を再認識して暫定行全体を差し替える。

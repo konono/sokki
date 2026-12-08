@@ -373,7 +373,7 @@ func TestGroupAssembleLayoutAndNoise(t *testing.T) {
 		}
 		return s, nil
 	}
-	pcm, err := g.Assemble(speech, 1)
+	pcm, err := g.Assemble(speech, 1, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -393,7 +393,7 @@ func TestGroupAssembleLayoutAndNoise(t *testing.T) {
 	if d := int(pcm[mid]) - want16; d > noiseAmp+1 || d < -noiseAmp-1 {
 		t.Fatalf("speech sample = %d, want about %d", pcm[mid], want16)
 	}
-	if _, err := g.Assemble(func(Item) ([]int16, error) { return nil, errors.New("boom") }, 1); err == nil {
+	if _, err := g.Assemble(func(Item) ([]int16, error) { return nil, errors.New("boom") }, 1, false); err == nil {
 		t.Fatal("load error must propagate")
 	}
 }
@@ -486,5 +486,43 @@ func TestRunLongRecordsWarnings(t *testing.T) {
 	}
 	if len(rs) != 1 || rs[0].Segments != 2 || len(rs[0].Warnings) != 1 {
 		t.Fatalf("warnings and segments must be saved in JSONL: %+v", rs)
+	}
+}
+
+func TestMixBackgroundLevelAndOffset(t *testing.T) {
+	bg := make([]int16, 1000)
+	for i := range bg {
+		bg[i] = int16(1000 * math.Sin(float64(i)*0.1))
+	}
+	pcm := make([]int16, 16000)
+	out := MixBackground(pcm, bg, 0.01, 0)
+	var sum float64
+	for _, v := range out {
+		f := float64(v) / 32768
+		sum += f * f
+	}
+	if rms := math.Sqrt(sum / float64(len(out))); math.Abs(rms-0.01) > 0.001 {
+		t.Fatalf("背景雑音の実効値が目標と違う: %v", rms)
+	}
+	if out[0] == MixBackground(pcm, bg, 0.01, 250)[0] && out[1] == MixBackground(pcm, bg, 0.01, 250)[1] {
+		t.Fatal("offset で読み始め位置が変わっていない")
+	}
+	if got := MixBackground(pcm, nil, 0.01, 0); &got[0] != &pcm[0] {
+		t.Fatal("背景雑音なしなら元の音声をそのまま返す")
+	}
+}
+
+// 同じ名前・音量でも内容が違う背景雑音は別の ID になる。
+func TestBackgroundTagIncludesContent(t *testing.T) {
+	a := BackgroundTag("noise", []int16{1, 2, 3}, -50)
+	b := BackgroundTag("noise", []int16{1, 2, 4}, -50)
+	if a == b {
+		t.Fatalf("内容が違うのに同じタグ: %s", a)
+	}
+	if a != BackgroundTag("noise", []int16{1, 2, 3}, -50) {
+		t.Fatal("同じ内容なら同じタグになるはず")
+	}
+	if !strings.HasPrefix(a, "noise-") || !strings.HasSuffix(a, "-50") {
+		t.Fatalf("タグの形式: %s", a)
 	}
 }

@@ -45,6 +45,16 @@ type Options struct {
 	FFmpegBin string
 	Out       io.Writer // 発話ごとの JSONL (nil なら書かない)
 	Progress  io.Writer // 進捗表示 (nil なら表示しない)
+	// RawLevel は --long で発話の音量をそろえず、録音時の音量のまま
+	// つなぐ。小さい声を区間検出が拾えるかを測るために使う。
+	RawLevel bool
+	// Background は --long の音声全体に重ねる背景雑音 (16 kHz mono)。
+	// 会議室の空調やキーボードなど、マイク収録時の雑音を模す。nil なら重ねない。
+	Background []int16
+	// BackgroundRMS は背景雑音の実効値 (0..1)。
+	BackgroundRMS float64
+	// BackgroundTag は背景雑音の条件名。条件が違う結果を対にしないよう ID に付ける。
+	BackgroundTag string
 }
 
 // Run は items を順に認識して採点する。
