@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/konono/sokki/internal/transcript"
 	"gopkg.in/yaml.v3"
 )
 
@@ -53,6 +54,15 @@ type TranscriptionSection struct {
 	QwenModel     *strValue `yaml:"qwen_model"`
 	CoherePython  *strValue `yaml:"cohere_python"`
 	CohereModel   *strValue `yaml:"cohere_model"`
+	// Replacements は置換辞書。profile で指定すると継承した辞書を丸ごと置き換え、
+	// `replacements: []` で無効にできる。
+	Replacements []replacementEntry `yaml:"replacements"`
+}
+
+// replacementEntry は置換辞書の 1 件。to は空文字 (= 削除) を許す。
+type replacementEntry struct {
+	From *strValue `yaml:"from"`
+	To   *strValue `yaml:"to"`
 }
 
 // SummarySection は自動要約の設定。
@@ -197,6 +207,9 @@ func (f *File) validate(path string) error {
 				return err
 			}
 		}
+		if _, err := tr.replacements(path); err != nil {
+			return err
+		}
 	}
 	if o := f.Output; o != nil {
 		if err := requireNonBlank(path, "output.directory", o.Directory); err != nil {
@@ -303,6 +316,9 @@ func (f *File) Apply(cfg *Config) {
 		setString(t.QwenModel, &cfg.QwenModel)
 		setString(t.CoherePython, &cfg.CoherePython)
 		setString(t.CohereModel, &cfg.CohereModel)
+		if t.Replacements != nil {
+			cfg.Replacements, _ = t.replacements("") // validate 済み
+		}
 		// model: "" は継承した値を消し、既定の探索順を使う。
 		setString(t.Model, &cfg.Model)
 	}
@@ -389,7 +405,7 @@ func configHint() string {
 // transcription.model だけは空 (既定の探索順) を許可するため含めない。
 var nonNullKeys = map[string][]string{
 	"capture": {"device", "type"},
-	"transcription": {"language", "backend", "final_strategy", "qwen_python", "qwen_model",
+	"transcription": {"language", "backend", "final_strategy", "qwen_python", "qwen_model", "replacements",
 		"cohere_python", "cohere_model"},
 	"translation": {"mode", "model", "ollama_url"},
 	"output":      {"directory"},
@@ -523,4 +539,25 @@ func contains(ss []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// replacements は置換辞書を検証して取り出す。
+func (t *TranscriptionSection) replacements(path string) ([]transcript.Replacement, error) {
+	out := make([]transcript.Replacement, 0, len(t.Replacements))
+	for i, e := range t.Replacements {
+		key := fmt.Sprintf("transcription.replacements[%d]", i)
+		from, ok := e.From.get()
+		if !ok || strings.TrimSpace(from) == "" {
+			return nil, fmt.Errorf("%s.from を指定してください (%s)", key, path)
+		}
+		to, ok := e.To.get()
+		if !ok {
+			return nil, fmt.Errorf("%s.to を指定してください (%s): 削除したい場合は to: \"\" と書きます", key, path)
+		}
+		out = append(out, transcript.Replacement{From: from, To: to})
+	}
+	if _, err := transcript.NewReplacer(out); err != nil {
+		return nil, fmt.Errorf("transcription.replacements: %w (%s)", err, path)
+	}
+	return out, nil
 }

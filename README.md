@@ -568,11 +568,40 @@ transcription:
   # Cohere Transcribe 2 利用時のみ絶対パスで指定 (試験的)
   # cohere_python: "/Users/you/.venvs/sokki-cohere/bin/python"
   # cohere_model: "/Users/you/models/cohere-transcribe-2.0"
+  # 置換辞書 (下記「固有名詞を直す（置換辞書）」)
+  # replacements:
+  #   - from: "クバネティス"
+  #     to: "Kubernetes"
 output:
   directory: transcripts
 ```
 
 全項目の説明は同梱の [`sokki.example.yaml`](sokki.example.yaml) を参照してください。
+
+<a id="replacements"></a>
+
+### 固有名詞を直す（置換辞書）
+
+社名・製品名・人名など、毎回同じように誤認識される語は `transcription.replacements` で直せます。
+認識した文に機械的に当てるので、どの backend でも使えます。特に Cohere / Qwen は `--prompt`
+（固有名詞のヒント）が使えないため、表記を直す手段はこれだけです。
+
+```yaml
+transcription:
+  replacements:
+    - from: "クバネティス"
+      to: "Kubernetes"
+    - from: "オープンシフト"
+      to: "OpenShift"
+    - from: "えーと、"     # to: "" で削除
+      to: ""
+```
+
+- 画面表示・保存・要約・翻訳のすべてに、置換後の文が使われます（音声は対象外）。
+- 書いた文字列と完全に一致した部分だけを置き換えます。大文字・小文字、全角・半角は区別します。
+- 同じ位置に複数の `from` が当てはまる場合は長い方を優先します。置換後の文字列をさらに置換することはありません。
+- `from` の重複や空はエラーになります。profile で `replacements` を書くと、元の辞書を丸ごと置き換えます
+  （`replacements: []` で無効化）。
 
 ### 優先順位
 
