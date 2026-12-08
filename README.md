@@ -409,7 +409,8 @@ HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_DATASETS_OFFLINE=1 \
 ```
 
 - Pythonとモデルは**絶対パス**で指定します（YAMLでは `transcription.cohere_python` / `cohere_model`）。
-- `--final-strategy` は `hybrid`（既定）/ `whole` のどちらも使えます。
+- **`--final-strategy whole` を推奨します。** 録音時と同じ経路での評価（下記「録音時と同じ経路で比べる」）で、
+  `whole` は `hybrid` より CER が低く（3.65% 対 4.08%、有意差あり）、推論時間も約 1/3 でした。
 
 <a id="setup-claude"></a>
 
@@ -1288,6 +1289,35 @@ F=~/.cache/sokki-eval/fleurs-ja; R=~/.cache/sokki-eval/results
   `final_strategy` は通らないため、録音時の体感とは差があります。
 - FLEURS は Wikipedia 文の読み上げで、会議の話し言葉・複数話者・雑音は含みません。
   自前の音声で測る場合は「音声パス<TAB>正解」の TSV を `--manifest` に渡します。
+
+### 録音時と同じ経路で比べる（--long）
+
+上の比較は発話を 1 本ずつ backend に渡すため、区間検出・確定処理・後処理の違いは測れません。
+`--long N` は FLEURS の発話を N 本ずつ、0.3〜2 秒の間（ま）と弱い雑音を挟んでつないだ長い音声を作り、
+録音時と同じ経路（区間検出 → 確定処理 `--final-strategy` → 整形・雑音除去 → 重複抑制）で採点します。
+
+```sh
+./bin/sokki eval run --fleurs $F --long 5 --final-strategy whole --backend cohere \
+  --cohere-python /absolute/path/to/python --cohere-model /absolute/path/to/model --out $R/long5-cohere-whole.jsonl
+```
+
+- 同じ文の別話者録音は 1 本だけ使います（FLEURS は同じ文を複数人が読んでおり、続けてつなぐと
+  sokki の重複抑制が正しく消した分まで誤りになるため）。321 文から 65 本（約 75 分）になります。
+- 発話ごとに音量をそろえてからつなぎます。FLEURS には録音レベルが極端に低い発話（約 -55 dBFS）が
+  1 割ほどあり、そのままだと区間検出の閾値を下回って丸ごと落ちます（会議アプリは通常、話者の音量を自動調整します）。
+- 間の長さと雑音は `--seed` で決まり、同じ種なら毎回同じ音声になります。
+
+結果（FLEURS 日本語、5 発話ずつ 65 本、Apple Silicon、2026-12 時点）:
+
+| backend | final_strategy | CER | RTF |
+|---|---|---|---|
+| cohere | whole | **3.65%** | 0.028 |
+| cohere | hybrid | 4.08% | 0.097 |
+| whisper | whole | 7.41% | 0.048 |
+| whisper | hybrid | 7.59% | 0.148 |
+
+Cohere では `whole` が `hybrid` より有意に良く（差 −0.44 pt、95% 区間 [−0.65, −0.22]）、Whisper では差は誤差の範囲でした。
+発話ごとの評価（Cohere 2.32%、Whisper 4.74%）との差は、区間の切れ目での誤りや重複抑制など経路由来の分です。
 
 sokki に backend が無いモデル（Python 専用のモデルなど）は、外部のツールで認識した結果を
 `{"id","hyp","audio_sec","proc_sec","error"}` の JSONL に書き、`eval score` で同じ規則で採点できます。

@@ -1,13 +1,17 @@
 package eval
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"math"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestNormalize(t *testing.T) {
@@ -318,5 +322,169 @@ func TestScoreExternalRejectsIncompleteOrExtra(t *testing.T) {
 		if _, err := ScoreExternal(items, ext); err == nil {
 			t.Errorf("%s: expected error", name)
 		}
+	}
+}
+
+func TestBuildGroupsSkipsRepeatedSentencesAndIsDeterministic(t *testing.T) {
+	items := []Item{
+		{ID: "a", Reference: "一つ目。"}, {ID: "a2", Reference: "一つ目"}, // 句読点違いの同文
+		{ID: "b", Reference: "二つ目。"}, {ID: "c", Reference: "三つ目。"},
+		{ID: "d", Reference: "四つ目。"}, {ID: "e", Reference: "五つ目。"},
+	}
+	g1, err := BuildGroups(items, 2, 7)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(g1) != 3 || len(g1[2].Parts) != 1 {
+		t.Fatalf("want 3 groups (2,2,1) from 5 unique sentences, got %d", len(g1))
+	}
+	for _, g := range g1 {
+		for _, p := range g.Parts {
+			if p.ID == "a2" {
+				t.Fatal("repeated sentence must be skipped")
+			}
+		}
+		if len(g.Gaps) != len(g.Parts)-1 {
+			t.Fatalf("gaps %d for %d parts", len(g.Gaps), len(g.Parts))
+		}
+	}
+	if g1[0].Reference() != "一つ目。 二つ目。" {
+		t.Fatalf("reference = %q", g1[0].Reference())
+	}
+	g2, _ := BuildGroups(items, 2, 7)
+	for i := range g1 {
+		for j := range g1[i].Gaps {
+			if g1[i].Gaps[j] != g2[i].Gaps[j] {
+				t.Fatal("same seed must give the same gaps")
+			}
+		}
+	}
+	if _, err := BuildGroups(items, 1, 7); err == nil {
+		t.Fatal("size 1 must be rejected")
+	}
+}
+
+func TestGroupAssembleLayoutAndNoise(t *testing.T) {
+	g := Group{ID: "x", Parts: []Item{{ID: "p1"}, {ID: "p2"}}, Gaps: []time.Duration{time.Second}}
+	speech := func(Item) ([]int16, error) {
+		s := make([]int16, SampleRate/2)
+		for i := range s {
+			s[i] = 10000
+		}
+		return s, nil
+	}
+	pcm, err := g.Assemble(speech, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := int((leadSilence+trailSilence+time.Second).Seconds()*SampleRate) + SampleRate
+	if len(pcm) != want {
+		t.Fatalf("len = %d, want %d", len(pcm), want)
+	}
+	// 無音部分は弱い雑音のみ、発話部分はそのまま (雑音分のずれだけ)。
+	for i := 0; i < int(leadSilence.Seconds()*SampleRate); i++ {
+		if pcm[i] > noiseAmp || pcm[i] < -noiseAmp {
+			t.Fatalf("lead silence sample %d = %d exceeds noise", i, pcm[i])
+		}
+	}
+	// 発話部分は目標音量にそろう (一定振幅なので RMS = 振幅)。
+	mid := int(leadSilence.Seconds()*SampleRate) + 10
+	want16 := int(math.Round(targetLevel * 32768))
+	if d := int(pcm[mid]) - want16; d > noiseAmp+1 || d < -noiseAmp-1 {
+		t.Fatalf("speech sample = %d, want about %d", pcm[mid], want16)
+	}
+	if _, err := g.Assemble(func(Item) ([]int16, error) { return nil, errors.New("boom") }, 1); err == nil {
+		t.Fatal("load error must propagate")
+	}
+}
+
+func TestNormalizeLevel(t *testing.T) {
+	quiet := make([]int16, 3200)
+	for i := range quiet {
+		quiet[i] = 50 // 約 -56 dBFS
+	}
+	out := normalizeLevel(quiet)
+	if got := float64(out[0]) / 32768; got < 0.09 || got > 0.11 {
+		t.Fatalf("quiet speech should be raised to about %.2f, got %.4f", targetLevel, got)
+	}
+	tiny := make([]int16, 3200)
+	for i := range tiny {
+		tiny[i] = 1
+	}
+	if out := normalizeLevel(tiny); out[0] != maxGain {
+		t.Fatalf("gain must be capped at %v: got %d", maxGain, out[0])
+	}
+	loud := []int16{32000, -32000, 100, 100}
+	for _, v := range normalizeLevel(append(loud, make([]int16, 316)...)) {
+		if f := float64(v); f > 32768*0.98+1 || f < -32768*0.98-1 {
+			t.Fatalf("peak must not saturate: %d", v)
+		}
+	}
+	if out := normalizeLevel(make([]int16, 320)); out[0] != 0 {
+		t.Fatal("silence must stay silent")
+	}
+}
+
+func TestLongGroupsFromDifferentSeedsAreNotPaired(t *testing.T) {
+	var items []Item
+	for i := 0; i < 10; i++ {
+		items = append(items, Item{ID: fmt.Sprintf("u%d", i), Reference: fmt.Sprintf("文%d。", i)})
+	}
+	g1, _ := BuildGroups(items, 5, 1)
+	g2, _ := BuildGroups(items, 5, 2)
+	g3, _ := BuildGroups(items, 2, 1)
+	results := func(gs []Group) []Result {
+		var rs []Result
+		for _, g := range gs {
+			r := Result{ID: g.ID, Reference: g.Reference()}
+			r.score(g.Reference())
+			rs = append(rs, r)
+		}
+		return rs
+	}
+	if _, err := Compare("s1", results(g1), "s2", results(g2), 100, 1, false); err == nil {
+		t.Fatal("different seeds produce different audio and must not be paired")
+	}
+	if _, err := Compare("n5", results(g1), "n2", results(g3), 100, 1, false); err == nil {
+		t.Fatal("different group sizes must not be paired")
+	}
+	again, _ := BuildGroups(items, 5, 1)
+	if _, err := Compare("whole", results(g1), "hybrid", results(again), 100, 1, false); err != nil {
+		t.Fatalf("same assembly conditions must be comparable: %v", err)
+	}
+}
+
+func TestRunLongRecordsWarnings(t *testing.T) {
+	if _, err := exec.LookPath("ffmpeg"); err != nil {
+		t.Skip("ffmpeg not installed")
+	}
+	dir := t.TempDir()
+	var items []Item
+	for i, ref := range []string{"あいう。", "かきく。"} {
+		wav := filepath.Join(dir, fmt.Sprintf("%d.wav", i))
+		writeSilence(t, wav)
+		items = append(items, Item{ID: fmt.Sprintf("u%d", i), AudioPath: wav, Reference: ref})
+	}
+	groups, _ := BuildGroups(items, 2, 1)
+	var out bytes.Buffer
+	sum, err := RunLong(context.Background(), func(context.Context, []int16) (LongResult, error) {
+		// 2 区間のうち 1 区間の推論が失敗し、成功した区間の文字列だけが残った。
+		return LongResult{Text: "あいう", Segments: 2, Warnings: []string{"文字起こしに失敗しました: boom"}}, nil
+	}, groups, 1, Options{Backend: "fake", FFmpegBin: "ffmpeg", Out: &out})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if sum.Warned != 1 || sum.Failed != 0 || sum.Edits.Deletions != 3 {
+		t.Fatalf("partial failure must be recorded as warned and scored as missing text: %+v", sum)
+	}
+	if !strings.Contains(FormatSummaries([]Summary{sum}), "warned") {
+		t.Fatal("summary table must show warned")
+	}
+	rs, err := decodeResults(&out, "mem")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(rs) != 1 || rs[0].Segments != 2 || len(rs[0].Warnings) != 1 {
+		t.Fatalf("warnings and segments must be saved in JSONL: %+v", rs)
 	}
 }
