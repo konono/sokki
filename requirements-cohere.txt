@@ -1,0 +1,13 @@
+# Python 3.12, Apple Silicon (MPS). Runtime loads only local model files.
+# Cohere Transcribe 2 (model_type cohere_asr_v2) is not in a transformers release yet,
+# so transformers is pinned to the main-branch commit that was evaluated with sokki.
+transformers @ git+https://github.com/huggingface/transformers.git@71365fe15f003d4a0b405d9b2587bc7b6934e279
+torch==2.15.0
+torchaudio==2.11.1
+numpy==2.5.5
+huggingface-hub==2.6.0
+tokenizers==0.23.3
+safetensors==0.8.0
+accelerate==1.16.0
+soundfile==0.14.0
+soxr==1.2.0

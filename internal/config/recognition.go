@@ -4,58 +4,86 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
+	"strings"
 )
 
 const (
 	BackendWhisper = "whisper"
 	BackendQwen    = "qwen"
+	BackendCohere  = "cohere"
 	FinalHybrid    = "hybrid"
 	FinalWhole     = "whole"
 )
 
 // ValidateRecognition はバックエンドと確定処理を、音声入力を開く前に検証する。
 func (c Config) ValidateRecognition() error {
-	if c.Backend != BackendWhisper && c.Backend != BackendQwen {
-		return fmt.Errorf("認識 backend が不正です: %q (whisper / qwen)", c.Backend)
+	if !slices.Contains([]string{BackendWhisper, BackendQwen, BackendCohere}, c.Backend) {
+		return fmt.Errorf("認識 backend が不正です: %q (whisper / qwen / cohere)", c.Backend)
 	}
 	if c.FinalStrategy != FinalHybrid && c.FinalStrategy != FinalWhole {
 		return fmt.Errorf("final strategy が不正です: %q (hybrid / whole)", c.FinalStrategy)
 	}
-	if c.Backend != BackendQwen {
-		return nil
+	switch c.Backend {
+	case BackendQwen:
+		return c.validatePythonWorker(pythonWorker{
+			name: "Qwen", python: c.QwenPython, model: c.QwenModel,
+			pythonFlag: "--qwen-python", modelFlag: "--qwen-model",
+			languages: []string{"ja"}, weightsLabel: "Qwen BF16 の model.safetensors",
+		})
+	case BackendCohere:
+		return c.validatePythonWorker(pythonWorker{
+			name: "Cohere", python: c.CoherePython, model: c.CohereModel,
+			pythonFlag: "--cohere-python", modelFlag: "--cohere-model",
+			languages: []string{"ja", "en"}, weightsLabel: "Cohere の model.safetensors",
+		})
 	}
-	if c.Language != "ja" {
-		return fmt.Errorf("Qwen backend は language=ja のみ対応します: %q", c.Language)
+	return nil
+}
+
+// pythonWorker は Python worker 型 backend (Qwen / Cohere) の検証項目。
+type pythonWorker struct {
+	name, python, model   string
+	pythonFlag, modelFlag string
+	languages             []string
+	weightsLabel          string
+}
+
+// validatePythonWorker は隔離 Python とローカルモデルを使う backend の設定を検証する。
+func (c Config) validatePythonWorker(w pythonWorker) error {
+	if !slices.Contains(w.languages, c.Language) {
+		return fmt.Errorf("%s backend は language=%s のみ対応します: %q",
+			w.name, strings.Join(w.languages, " / "), c.Language)
 	}
 	if c.InitialPrompt != "" {
-		return fmt.Errorf("Qwen backend では --prompt を使用できません")
+		return fmt.Errorf("%s backend では --prompt を使用できません", w.name)
 	}
 	if c.ServerURL != "" {
-		return fmt.Errorf("Qwen backend では --server-url を使用できません")
+		return fmt.Errorf("%s backend では --server-url を使用できません", w.name)
 	}
 	if c.Model != "" {
-		return fmt.Errorf("Qwen backend では --model ではなく --qwen-model を指定してください")
+		return fmt.Errorf("%s backend では --model ではなく %s を指定してください", w.name, w.modelFlag)
 	}
-	if c.QwenPython == "" || c.QwenModel == "" {
-		return fmt.Errorf("Qwen backend には --qwen-python と --qwen-model の明示指定が必要です")
+	if w.python == "" || w.model == "" {
+		return fmt.Errorf("%s backend には %s と %s の明示指定が必要です", w.name, w.pythonFlag, w.modelFlag)
 	}
-	if !filepath.IsAbs(c.QwenPython) || !filepath.IsAbs(c.QwenModel) {
-		return fmt.Errorf("Qwen の Python とモデルは絶対パスで指定してください")
+	if !filepath.IsAbs(w.python) || !filepath.IsAbs(w.model) {
+		return fmt.Errorf("%s の Python とモデルは絶対パスで指定してください", w.name)
 	}
-	python, err := os.Stat(c.QwenPython)
+	python, err := os.Stat(w.python)
 	if err != nil || python.IsDir() || python.Mode()&0111 == 0 {
-		return fmt.Errorf("Qwen Python を実行できません: %s", c.QwenPython)
+		return fmt.Errorf("%s Python を実行できません: %s", w.name, w.python)
 	}
-	model, err := os.Stat(c.QwenModel)
+	model, err := os.Stat(w.model)
 	if err != nil || !model.IsDir() {
-		return fmt.Errorf("Qwen モデルディレクトリが見つかりません: %s", c.QwenModel)
+		return fmt.Errorf("%s モデルディレクトリが見つかりません: %s", w.name, w.model)
 	}
-	if _, err := os.Stat(filepath.Join(c.QwenModel, "config.json")); err != nil {
-		return fmt.Errorf("Qwen モデルの config.json が見つかりません: %s", c.QwenModel)
+	if _, err := os.Stat(filepath.Join(w.model, "config.json")); err != nil {
+		return fmt.Errorf("%s モデルの config.json が見つかりません: %s", w.name, w.model)
 	}
-	weights, err := os.Stat(filepath.Join(c.QwenModel, "model.safetensors"))
+	weights, err := os.Stat(filepath.Join(w.model, "model.safetensors"))
 	if err != nil || weights.IsDir() || weights.Size() == 0 {
-		return fmt.Errorf("Qwen BF16 の model.safetensors が見つかりません: %s", c.QwenModel)
+		return fmt.Errorf("%s が見つかりません: %s", w.weightsLabel, w.model)
 	}
 	return nil
 }
@@ -66,6 +94,9 @@ func (c Config) ResolveRecognitionModel() (string, error) {
 	}
 	if c.Backend == BackendQwen {
 		return c.QwenModel, nil
+	}
+	if c.Backend == BackendCohere {
+		return c.CohereModel, nil
 	}
 	return c.ResolveModel()
 }

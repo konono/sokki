@@ -1,9 +1,9 @@
 # sokki — 会議音声のローカル文字起こし
 
 仮想オーディオデバイス（Loopback / BlackHole）に流れる会議音声を、このMac上で
-文字起こしします。既定の音声認識はwhisper.cppです。Qwen3-ASR も明示選択できます。結果はターミナルに逐次表示し、会議ごとにテキストファイルへ保存します。
+文字起こしします。既定の音声認識はwhisper.cppです。Qwen3-ASR と Cohere Transcribe 2（試験的）も明示選択できます。結果はターミナルに逐次表示し、会議ごとにテキストファイルへ保存します。
 
-- 既定の推論はローカルの **whisper.cpp** (`whisper-server`) を外部プロセスとして使用します。Qwen 選択時はローカル Python worker を使います
+- 既定の推論はローカルの **whisper.cpp** (`whisper-server`) を外部プロセスとして使用します。Qwen / Cohere 選択時はローカル Python worker を使います
 - whisper の音声認識は `127.0.0.1` の whisper-server で処理します。**既定で有効な自動要約では、確定した会議テキストが設定した AI プロバイダーへ送られます**
 - 入力は設定したデバイスのみです（既定のマイクには切り替えません）。自分の声がそのデバイスに流れていれば、自分の声も文字起こしの対象になります
 - **音声ファイルは保存しません**（テキストのみ）
@@ -21,6 +21,7 @@
 |---|---|---|---|
 | 会議を文字起こしして `.txt` 保存 | `--backend whisper`（既定） | whisper.cpp の `whisper-server` + GGML音声認識モデル | [Whisper](#setup-whisper) |
 | Qwenで日本語を文字起こし | `--backend qwen --final-strategy whole` | Apple Silicon、Python 3.12隔離環境、MLX系依存、Qwen3-ASR BF16モデル | [Qwen](#setup-qwen) |
+| Cohere Transcribe 2で文字起こし（試験的） | `--backend cohere` | Apple Silicon、Python 3.12隔離環境、PyTorch・transformers（固定commit）、Cohere Transcribe 2モデル | [Cohere](#setup-cohere) |
 | 文字起こしだけ使う | `--auto-summary=false --translate ""` | LLM用ツール不要 | 上の音声認識をどちらか準備 |
 | Claudeで会議ボード・議事録を自動更新 | `--llm-provider claude`（既定） | Claude Code CLI、利用可能な認証・契約、ネット接続 | [Claude](#setup-claude) |
 | ローカルLLMで自動要約を試す | `--llm-provider ollama --llm-model MODEL` | 起動済みOllama、取得済みローカルLLM | [Ollama](#setup-ollama) |
@@ -367,6 +368,49 @@ HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_DATASETS_OFFLINE=1 \
 - Whisperへ戻すときは `--backend whisper --final-strategy hybrid --model /absolute/path/to/ggml-model.bin` を指定します。
 - 音声認識モデルのロードは録音開始前に行います。**要約LLMの背景ロードとは別**です。
 
+<a id="setup-cohere"></a>
+
+## Cohere Transcribe 2で文字起こしする準備（試験的）
+
+[Cohere Transcribe 2](https://huggingface.co/CohereLabs/cohere-transcribe-2.0)（2B、Apache-2.0）を
+Qwenと同じくローカルのPython workerで動かします。FLEURS日本語test（650発話）では
+CER 2.32%で、Whisper large-v3-turbo（4.74%）より有意に低い結果でした
+（[認識精度の比較](#asr-eval)）。ただし実会議音声での優位はまだ確かめていません。
+
+```sh
+brew install python@3.12 git
+python3.12 -m venv "$HOME/.venvs/sokki-cohere"
+"$HOME/.venvs/sokki-cohere/bin/python" -m pip install -r requirements-cohere.txt
+"$HOME/.venvs/sokki-cohere/bin/hf" download CohereLabs/cohere-transcribe-2.0 \
+  --revision 48365bd792a8542f8a833ee468c261106a9dc80d \
+  --local-dir "$HOME/models/cohere-transcribe-2.0"
+```
+
+- [`requirements-cohere.txt`](requirements-cohere.txt) は transformers を**未リリースのmainの固定commit**で導入します
+  （Cohere Transcribe 2対応が正式版に入るまでの暫定）。PyTorchはApple SiliconのMPSで動きます。
+- モデルの重みは約4GB（bf16）。会議中はこのメモリを使い続けます。
+- 対応言語は **`--lang ja` / `en`**。`--prompt`、`--server-url` は使えません。
+- 逐次（ストリーミング）出力はありませんが、sokkiはVADで区切った区間ごとに認識するので、そのまま使えます。
+
+準備の確認（マイクは開かず、モデルロードと無音推論だけ行います）:
+
+```sh
+HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_DATASETS_OFFLINE=1 \
+  "$HOME/.venvs/sokki-cohere/bin/python" internal/cohere/worker.py \
+  "$HOME/models/cohere-transcribe-2.0" ja < /dev/null
+```
+
+`{"kind": "ready"}` が出て正常終了すれば準備完了です。
+
+```sh
+./bin/sokki --backend cohere --lang ja --model "" \
+  --cohere-python "$HOME/.venvs/sokki-cohere/bin/python" \
+  --cohere-model "$HOME/models/cohere-transcribe-2.0" --auto-summary=false --translate ""
+```
+
+- Pythonとモデルは**絶対パス**で指定します（YAMLでは `transcription.cohere_python` / `cohere_model`）。
+- `--final-strategy` は `hybrid`（既定）/ `whole` のどちらも使えます。
+
 <a id="setup-claude"></a>
 
 ## Claudeで自動要約する準備（既定）
@@ -514,13 +558,16 @@ capture:
   type: device                 # 現在は "device" のみ
   device: "Conference Output"  # `sokki list` で確認した名前
 transcription:
-  backend: whisper              # whisper (既定) / qwen
+  backend: whisper              # whisper (既定) / qwen / cohere (試験的)
   final_strategy: hybrid        # hybrid (既定) / whole
   language: ja                 # ja / en / auto
   model: ""                    # 空なら既定の探索順
   # Qwen 利用時のみ絶対パスで指定
   # qwen_python: "/Users/you/.venvs/sokki-qwen/bin/python"
   # qwen_model: "/Users/you/models/Qwen3-ASR-1.7B-bf16"
+  # Cohere Transcribe 2 利用時のみ絶対パスで指定 (試験的)
+  # cohere_python: "/Users/you/.venvs/sokki-cohere/bin/python"
+  # cohere_model: "/Users/you/models/cohere-transcribe-2.0"
 output:
   directory: transcripts
 ```
@@ -749,10 +796,12 @@ transcription:
 | `--profile` | 無効 | 読み込む設定ファイルのトップレベル `profile.NAME` を必須選択。`--config FILE` と併用可 |
 | `--device` | `Conference Output` | 入力デバイス名 |
 | `--model` | 自動探索 | ggml モデルのパス |
-| `--backend` | `whisper` | `whisper` / `qwen` |
+| `--backend` | `whisper` | `whisper` / `qwen` / `cohere`（試験的。[Cohere](#setup-cohere)参照） |
 | `--final-strategy` | `hybrid` | `hybrid` (全体+分割/C7) / `whole` (全体1回) |
 | `--qwen-python` | — | Qwen 用の隔離 Python 実行ファイルの絶対パス |
 | `--qwen-model` | — | ローカル Qwen3-ASR BF16 モデルディレクトリの絶対パス |
+| `--cohere-python` | — | Cohere 用の隔離 Python 実行ファイルの絶対パス（試験的） |
+| `--cohere-model` | — | ローカル Cohere Transcribe 2 モデルディレクトリの絶対パス（試験的） |
 | `--lang`, `-l` | `ja` | 認識する言語（`ja` / `en` / `auto`）|
 | `--translate` | 無効 | ライブ翻訳を明示選択 (`en-ja` のみ) |
 | `--llm-provider` | `claude` | 要約と翻訳で共有する AI (`claude` / `ollama`) |
@@ -1181,6 +1230,72 @@ Ollama の背景準備または保持更新が失敗した場合は、自動再�
 ```sh
 pgrep -fl 'ffmpeg.*avfoundation|whisper-server'   # 残留確認
 pkill -f 'ffmpeg.*avfoundation'; pkill -f whisper-server   # 後始末
+```
+
+<a id="asr-eval"></a>
+
+## 認識精度の比較 (sokki eval)
+
+`sokki eval` は、人手の正解テキスト付きの公開音声データで backend を自動採点します。
+聞き取りや正解データ作りは不要です。sokki 本体と同じ経路で backend を起動し、
+文字誤り率（CER）と処理速度（RTF、処理時間 ÷ 音声長）を出します。
+
+FLEURS 日本語 test（650 発話）での結果（Apple Silicon、2026-12 時点）:
+
+| backend | CER | RTF |
+|---|---|---|
+| cohere（Cohere Transcribe 2、2B） | 2.32% | 0.028 |
+| whisper（large-v3-turbo） | 4.74% | 0.026 |
+| qwen（Qwen3-ASR 1.7B） | 5.32% | 0.035 |
+
+Cohere は Whisper より有意に低い CER でした（差 −2.42 pt、95% 区間 [−2.75, −2.10]）。
+ただし FLEURS の文が学習データに含まれている可能性は確かめていません。会議音声での差は別途確認してください。
+
+### FLEURS（日本語）で比較する
+
+[google/fleurs](https://huggingface.co/datasets/google/fleurs)（CC BY 4.0）の
+日本語 test（650 発話、読み上げ音声）を取得します。データはリポジトリに入れません。
+
+```sh
+mkdir -p ~/.cache/sokki-eval/fleurs-ja && cd ~/.cache/sokki-eval/fleurs-ja
+curl -LO https://huggingface.co/datasets/google/fleurs/resolve/main/data/ja_jp/test.tsv
+curl -LO https://huggingface.co/datasets/google/fleurs/resolve/main/data/ja_jp/audio/test.tar.gz
+tar xzf test.tar.gz   # test/ に WAV が展開される
+```
+
+backend ごとに採点し、結果を比較します（`--limit 20` で先に少数だけ試せます）。
+
+```sh
+F=~/.cache/sokki-eval/fleurs-ja; R=~/.cache/sokki-eval/results
+./bin/sokki eval run --fleurs $F --backend whisper \
+  --model /absolute/path/to/ggml-large-v3-turbo.bin --out $R/whisper.jsonl
+./bin/sokki eval run --fleurs $F --backend cohere \
+  --cohere-python /absolute/path/to/python --cohere-model /absolute/path/to/model --out $R/cohere.jsonl
+./bin/sokki eval run --fleurs $F --backend qwen \
+  --qwen-python /absolute/path/to/python --qwen-model /absolute/path/to/model --out $R/qwen.jsonl
+./bin/sokki eval report $R/whisper.jsonl $R/cohere.jsonl $R/qwen.jsonl
+```
+
+`report` は 1 つ目を基準に、同じ発話どうしで CER の差と 95% 区間
+（発話単位の paired bootstrap）を出し、区間が 0 をまたぐかで「有意差あり／誤差の範囲」を判定します。
+
+- 採点前に NFKC・小文字化・句読点/記号/空白の除去で表記を揃えます。漢数字と算用数字
+  （「一つ」と「1つ」）、漢字とかなの違いは揃えないため、CER の絶対値より backend どうしの差を見てください。
+- 音声の読込や認識に失敗した発話は「全文字削除」として数えます（除外すると落ちやすい backend が有利になるため）。
+- `--out` は全発話を処理できたときだけ作られます。途中で止まると `<out>.partial` が残り、
+  発話集合が揃わない結果どうしは `report --partial` を付けない限り比較しません。
+- 発話は 1 本ずつ丸ごと backend に渡します。録音時の VAD による区切り・暫定表示・
+  `final_strategy` は通らないため、録音時の体感とは差があります。
+- FLEURS は Wikipedia 文の読み上げで、会議の話し言葉・複数話者・雑音は含みません。
+  自前の音声で測る場合は「音声パス<TAB>正解」の TSV を `--manifest` に渡します。
+
+sokki に backend が無いモデル（Python 専用のモデルなど）は、外部のツールで認識した結果を
+`{"id","hyp","audio_sec","proc_sec","error"}` の JSONL に書き、`eval score` で同じ規則で採点できます。
+`id` は FLEURS ならファイル名から `.wav` を除いたものです。全発話が揃っていない結果は受け付けません。
+
+```sh
+./bin/sokki eval score --fleurs $F --hyp hyp-othermodel.jsonl --out $R/othermodel.jsonl
+./bin/sokki eval report $R/whisper.jsonl $R/othermodel.jsonl
 ```
 
 ## テスト
