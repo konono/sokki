@@ -1,9 +1,9 @@
 # sokki — 会議音声のローカル文字起こし
 
-仮想オーディオデバイス（Loopback / BlackHole）に流れる会議音声を、このMac上で
-文字起こしします。既定の音声認識は **Cohere Transcribe 2** です。whisper.cpp と Qwen3-ASR も選択できます。結果はターミナルに逐次表示し、会議ごとにテキストファイルへ保存します。
+仮想オーディオデバイス（macOS は Loopback / BlackHole、Windows は VB-CABLE）に流れる会議音声を、
+手元の PC（macOS / Windows）上で文字起こしします。既定の音声認識は **Cohere Transcribe 2** です。whisper.cpp と Qwen3-ASR も選択できます。結果はターミナルに逐次表示し、会議ごとにテキストファイルへ保存します。
 
-- 音声認識はすべてこのMac上で動きます。既定の Cohere はローカルの Python worker、whisper は `127.0.0.1` の whisper-server を使います
+- 音声認識はすべて手元の PC 上で動きます。既定の Cohere はローカルの Python worker、whisper は `127.0.0.1` の whisper-server を使います
 - **既定で有効な自動要約では、確定した会議テキストが設定した AI プロバイダーへ送られます**
 - 入力は設定したデバイスのみです（既定のマイクには切り替えません）。自分の声がそのデバイスに流れていれば、自分の声も文字起こしの対象になります
 - **音声ファイルは保存しません**（テキストのみ）
@@ -17,6 +17,25 @@
 ## すぐに使う
 
 Apple Silicon の Mac を推奨します（既定の音声認識が GPU (MPS) で動きます）。Windows は[こちら](#quickstart-windows)。
+
+<a id="prerequisites"></a>
+
+### 事前に用意するもの・自動で用意されるもの
+
+既定の構成（Cohere で文字起こし + Claude で自動要約）の場合です。
+
+| | macOS | Windows |
+|---|---|---|
+| **自分で用意する** | Go 1.26 以上と uv（`brew install go uv`）<br>Loopback か BlackHole 2ch（会議の音を取る仮想デバイス） | Go 1.26 以上と uv（`winget`）<br>VB-CABLE（会議の音を取る仮想デバイス） |
+| **初回に許可する** | ターミナルアプリのマイク利用（初回に macOS が確認） | 設定の「デスクトップ アプリがマイクにアクセスできるようにする」 |
+| **sokki が自動で用意する**（初回起動時に確認、または `sokki setup`） | Python 3.12 の隔離環境・依存・モデル（約 5 GB）と ffmpeg を `~/.local/share/sokki/cohere` に | 同じものを `%LOCALAPPDATA%\sokki\cohere` に |
+| **任意**（無くても文字起こしは動く） | Claude Code CLI（`claude`）。無ければ自動要約だけ無効 | 同左 |
+| **要らない** | Homebrew の ffmpeg、Python、Hugging Face のアカウント、設定ファイル、whisper.cpp | ffmpeg、Python、Git、Hugging Face のアカウント、設定ファイル |
+
+- uv が無い macOS では `python3.12`（`brew install python@3.12`）でも用意できます。Windows は uv が必須です。
+- [GitHub Releases](https://github.com/konono/sokki/releases) のアーカイブを使う場合は Go も要りません。
+- 用意に必要なネット接続と空き容量（約 5 GB）は初回だけです。会議中の文字起こしはオフラインで動きます（自動要約は Claude との通信が必要）。
+- whisper.cpp・Qwen・Ollama・MCP を使う場合だけ、それぞれの準備が追加で必要です（[できることと、選ぶ構成](#できることと選ぶ構成)）。
 
 ```sh
 brew install go uv                               # uv は音声認識用の Python を用意するのに使う
@@ -65,7 +84,8 @@ sokki                                            # 初回は音声認識の環�
    プロパティ →「聴く」で、普段のスピーカーを選びます）。入力デバイスの既定名は `CABLE Output` です。
    別のデバイスを使う場合は `sokki list` で名前を確認し、`sokki --device "<名前>"` で指定します。
 2. 初回の起動で、音声認識の Python 環境とモデル、ffmpeg を `%LOCALAPPDATA%\sokki\cohere` に用意します（約 5 GB）。
-   GPU (MPS / CUDA) が無い場合は CPU で動くため、Mac より認識に時間がかかります。メモリが 16 GB 未満の PC では省メモリの形式 (bfloat16) を使います。
+   Windows では CPU で認識するため（`sokki setup` が入れる PyTorch は CPU 版です）、Apple Silicon の Mac より時間がかかります
+   （CI の 4 コア環境で、37 秒の音声に約 3.5 分）。メモリが 16 GB 未満の PC では省メモリの形式 (bfloat16) を使います。
 3. マイクへのアクセスが許可されている必要があります（設定 → プライバシーとセキュリティ → マイク →「デスクトップ アプリがマイクにアクセスできるようにする」）。
 4. 自動要約は Mac と同じく Claude Code CLI（`claude`）を使います。
 
@@ -114,7 +134,7 @@ Qwenによる日本語認識、Ollama要約、英語から日本語へのライ�
 
 ### 配布版・go install・開発ビルド
 
-Go 1.26以上があるmacOSなら、実行ファイルだけを入れられます。
+Go 1.26以上があれば、macOS でも Windows でも実行ファイルだけを入れられます。
 `go install` の対象は既存の `cmd/sokki` で、リポジトリroot用のラッパーは不要です。
 
 ```sh
@@ -122,18 +142,18 @@ go install github.com/konono/sokki/cmd/sokki@latest
 sokki --version
 ```
 
-実行ファイルは `GOBIN`、未設定なら `GOPATH/bin` に入ります。その場所をPATHへ加えてください。
+実行ファイルは `GOBIN`、未設定なら `GOPATH/bin`（macOS は `~/go/bin`、Windows は `%USERPROFILE%\go\bin`）に入ります。その場所をPATHへ加えてください。
 この方法ではREADME・Qwenの `requirements-qwen.txt`・設定見本は入りません。
 必要なら**同じ版**の[GitHub Releases](https://github.com/konono/sokki/releases)から
-Darwin `arm64` / `amd64` のアーカイブを取得してください。
-アーカイブには `sokki` が直下に入り、展開後は `./sokki --version` で確認します。
+macOS（Darwin `arm64` / `amd64`、tar.gz）または Windows（`amd64`、zip）のアーカイブを取得してください。
+アーカイブには `sokki`（Windows は `sokki.exe`）が直下に入り、展開後は `./sokki --version` で確認します。
 `checksums.txt` で取得ファイルのSHA-256を照合できます。
 
 開発チェックアウトからは `make build` で `./bin/sokki` を作ります。
 以下の本文にある `./bin/sokki` はこの開発ビルドの表記です。
 `go install` 版を使う場合は `sokki`、Release展開先では `./sokki` に読み替えてください。
-どの導入方法も録音用ffmpeg・Whisperのserver/モデル、選択したQwenのPython/モデル、
-ClaudeまたはOllama、MCPで使うpanecom等を自動導入しません。
+どの導入方法でも、既定の Cohere の環境と録音用 ffmpeg は初回起動時（または `sokki setup`）に用意されます。
+Whisperのserver/モデル、選択したQwenのPython/モデル、ClaudeまたはOllama、MCPで使うpanecom等は自動導入しません。
 
 <a id="audio-setup"></a>
 
@@ -172,7 +192,9 @@ ClaudeまたはOllama、MCPで使うpanecom等を自動導入しません。
 
 ## 共通依存とビルド
 
-対象はmacOSです。Qwen経路は **Apple Silicon（`uname -m` が `arm64`）** 向けです。
+この節は **macOS でソースからビルドする場合**の手順です。`go install` や Release のアーカイブを使う場合は
+[事前に用意するもの](#prerequisites)だけで足ります。Windows は[Windows で使う](#quickstart-windows)を参照してください。
+Qwen経路は **Apple Silicon（`uname -m` が `arm64`）** 向けです。
 依存の導入には以下で[Homebrew](https://brew.sh/)を使います。
 Homebrew未導入なら先に公式手順で導入し、案内されるPATH設定を済ませてください。
 
@@ -188,7 +210,7 @@ Homebrew未導入なら先に公式手順で導入し、案内されるPATH設�
 
 ```sh
 xcode-select --install          # Command Line Toolsが未導入の場合。インストール完了を待つ
-brew install go ffmpeg
+brew install go                # ffmpeg は sokki setup が用意する。Homebrew の ffmpeg があればそちらを優先
 
 # 新機能を含むsokkiのチェックアウトへ移動してから実行
 make build                     # bin/sokki を作る。Go依存はgo.mod/go.sumに従って取得
@@ -444,7 +466,7 @@ CER 2.32%で、Whisper large-v3-turbo（4.74%）より有意に低い結果で�
 （[認識精度の比較](#asr-eval)）。ただし実会議音声での優位はまだ確かめていません。
 
 **通常は何もしなくてかまいません。** 初回の起動時に確認のうえ、次のものを
-`~/.local/share/sokki/cohere`（`$XDG_DATA_HOME` があれば `$XDG_DATA_HOME/sokki/cohere`）に用意します。
+`~/.local/share/sokki/cohere`（`$XDG_DATA_HOME` があれば `$XDG_DATA_HOME/sokki/cohere`、Windows は `%LOCALAPPDATA%\sokki\cohere`）に用意します。
 先に用意しておく場合や、AI（MCP）から起動する場合は `sokki setup` を実行します。
 
 ```sh
@@ -456,11 +478,12 @@ sokki setup            # 準備済みなら何もしない。--force で作り�
 | Python 3.12 の隔離環境（約 1 GB） | uv があれば uv で作る（Python が無ければ uv が取得）。無ければ `python3.12` を使う |
 | 依存 | [`internal/cohere/requirements.txt`](internal/cohere/requirements.txt) の固定版。transformers は Cohere Transcribe 2 対応が正式版に入るまで、**未リリースのmainの固定commit**（ソースアーカイブ。Git 不要） |
 | モデル（約 4 GB） | `CohereLabs/cohere-transcribe-2.0` の固定revision |
-| ffmpeg | 依存の imageio-ffmpeg が同梱する静的ビルド（AVFoundation対応）。PATH に ffmpeg があればそちらを優先 |
+| ffmpeg | 依存の imageio-ffmpeg が同梱する静的ビルド（macOS は AVFoundation、Windows は DirectShow に対応）。PATH に ffmpeg があればそちらを優先 |
 
 - 最後にモデルを実際に読み込んで確認し、成功したときだけ準備完了として記録します。途中で止まっても次回やり直します（モデルの取得は続きから）。
 - sokki の更新で依存かモデルの版が変わった場合は、起動時に作り直しを確認します。
-- PyTorch は Apple Silicon の MPS（GPU）で動きます。会議中はモデルの重み（約 4 GB）のメモリを使い続けます。
+- PyTorch は Apple Silicon の MPS（GPU）で動きます。Windows では CPU で動きます（`sokki setup` が入れる Windows 版 PyTorch は CPU 版のため、NVIDIA GPU があっても使いません）。
+  CPU では認識に時間がかかり、メモリが 16 GB 未満なら省メモリの形式 (bfloat16) を使います。会議中はモデルの重み（約 4 GB）のメモリを使い続けます。
 - 対応言語は **`--lang ja` / `en`**。`--prompt`、`--server-url` は使えません。
 - 逐次（ストリーミング）出力はありませんが、sokkiはVADで区切った区間ごとに認識するので、そのまま使えます。
 - `--final-strategy` を省略すると `whole`（区間全体を1回認識）になります。録音時と同じ経路での評価（下記「録音時と同じ経路で比べる」）で、
@@ -565,7 +588,7 @@ Whisperを使う場合は[Whisperの起動例](#setup-whisper)の `--auto-summar
 
 | 対象 | 会議前に確認すること | 完了の目安 |
 |---|---|---|
-| 共通 | `./bin/sokki --help`、`ffmpeg -hide_banner -devices`、`./bin/sokki list` | バイナリ起動、AVFoundation、入力名を確認 |
+| 共通 | `./bin/sokki --help`、`./bin/sokki list` | バイナリが起動し、使う入力デバイスの名前が一覧に出る（ffmpeg が無ければ `sokki setup` の案内が出る） |
 | 音声経路 | 会議アプリ→仮想デバイス、手元でのモニタ再生、マイク権限 | 自分にも会議音が聞こえる。`list`だけでは音声が流れることまでは確認できない |
 | Whisper | `command -v whisper-server`、`whisper-server --help`、指定 `.bin` が取得済み | 実行ファイルとモデルの両方あり |
 | Qwen | 上の `pip check`、import、worker無音起動 | `ready`を返して正常終了 |
@@ -1349,6 +1372,17 @@ pgrep -fl 'ffmpeg.*avfoundation|whisper-server'   # 残留確認
 pkill -f 'ffmpeg.*avfoundation'; pkill -f whisper-server   # 後始末
 ```
 
+Windows では PowerShell で確認します。
+
+```powershell
+# 残留確認: ffmpeg の PID と起動引数を表示する
+Get-CimInstance Win32_Process -Filter "Name = 'ffmpeg.exe'" | Select-Object ProcessId, CommandLine
+# 後始末: CommandLine に sokki の入力 (-f dshow ... -i audio=<デバイス名>) がある PID だけを止める
+Stop-Process -Id <PID> -Force
+```
+
+ほかの録画・配信・変換の ffmpeg まで止めないよう、名前でまとめて止めず PID を指定してください。
+
 <a id="asr-eval"></a>
 
 ## 認識精度の比較 (sokki eval)
@@ -1484,12 +1518,12 @@ make test-e2e     # 実機テスト（whisper-server + 実モデルを使用）
 
 ## リリース管理者向け
 
-`.github/workflows/release.yml` は `main` へのPRとpushでmacOS・Go 1.26の
+`.github/workflows/release.yml` は `main` へのPRとpushでmacOSとWindows・Go 1.26の
 `go test ./...` / `go vet ./...` を実行します。通過した `main` pushだけが
-[release-please v4](https://github.com/googleapis/release-please-action)を動かします。
+[release-please v5](https://github.com/googleapis/release-please-action)を動かします。
 Conventional Commits（例 `feat: add ...`、`fix: correct ...`）からRelease PRを更新し、
 そのPRをマージしたpushでtagとGitHub Releaseを作ります。同じworkflowの後続jobが
-tagを直接checkoutして[GoReleaser](https://goreleaser.com/)でDarwin arm64/amd64の
+tagを直接checkoutして[GoReleaser](https://goreleaser.com/)でDarwin arm64/amd64とWindows amd64の
 アーカイブと `checksums.txt` を添付します。別のtag-pushイベントには依存しません。
 
 リリース時に管理者が次を確認します。
@@ -1514,7 +1548,7 @@ tagを直接checkoutして[GoReleaser](https://goreleaser.com/)でDarwin arm64/a
    この手動実行ではrelease-please/GoReleaser jobはスキップされる。
    PAT/App tokenで作成したPRなら通常のPR CIが起動する。
    公開直前にもmain pushのtestが必須gateになる。
-5. Releaseの2アーカイブとchecksum、`./sokki --version`、
+5. Releaseの3アーカイブとchecksum、`./sokki --version`、
    公開後の `go install github.com/konono/sokki/cmd/sokki@latest` を確認する。
    アセット添付が途中で失敗したら、同じworkflowの失敗したGoReleaser jobを再実行する。
    `keep-existing` でrelease-pleaseの本文を維持し、既存アセットは再アップロード時に
