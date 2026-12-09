@@ -21,7 +21,7 @@ var sample = []Device{
 	{1, "MacBook Proのマイク"},
 	{2, "Microsoft Teams Audio"},
 	{3, "C505 HD Webcam"},
-	{4, "‎山下祐生のiPhoneのマイク"},
+	{4, "‎山田太郎のiPhoneのマイク"},
 	{5, "Jabra Elite 10"},
 	{6, "Conference Output"},
 }
@@ -45,7 +45,7 @@ func TestMatchDeviceIsCaseInsensitive(t *testing.T) {
 
 func TestMatchDeviceIgnoresInvisibleControlChars(t *testing.T) {
 	// 一覧側に U+200E が含まれていても名前で引ける。
-	d, err := MatchDevice(sample, "山下祐生のiPhoneのマイク")
+	d, err := MatchDevice(sample, "山田太郎のiPhoneのマイク")
 	if err != nil || d.Index != 4 {
 		t.Fatalf("d = %+v, err = %v", d, err)
 	}
