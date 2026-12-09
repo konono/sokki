@@ -94,7 +94,7 @@ func runEvalRun(args []string) int {
 	fs.BoolVar(&cfg.VADVoicedOnset, "vad-voiced-onset", cfg.VADVoicedOnset, "--long で周期を持つ音を雑音床によらず発話とみなす")
 	fs.DurationVar(&cfg.MaxSegment, "max-segment", cfg.MaxSegment, "--long での 1 発話区間の最大長")
 	fs.DurationVar(&cfg.SplitSearch, "split-search", cfg.SplitSearch, "--long で最大長の手前この幅から最も静かな位置を探して区切る (0 で最大長ちょうど)")
-	fs.StringVar(&cfg.FinalStrategy, "final-strategy", cfg.FinalStrategy, "--long での確定処理: hybrid / whole")
+	fs.StringVar(&cfg.FinalStrategy, "final-strategy", cfg.FinalStrategy, "--long での確定処理: hybrid / whole (既定: cohere は whole、それ以外は hybrid)")
 	fs.StringVar(&cfg.Backend, "backend", cfg.Backend, "認識 backend: whisper / qwen / cohere")
 	fs.StringVar(&cfg.Model, "model", "", "whisper の ggml モデル")
 	fs.StringVar(&cfg.ServerBin, "server-bin", cfg.ServerBin, "whisper-server の実行ファイル")
@@ -119,11 +119,31 @@ func runEvalRun(args []string) int {
 		fmt.Fprintf(os.Stderr, "エラー: 余分な引数があります: %s\n", strings.Join(fs.Args(), " "))
 		return 1
 	}
+	applyEvalDefaults(fs, &cfg)
 	if err := evalRun(fleurs, split, manifest, out, label, limit, long, seed, rawLevel, bgNoise, bgLevel, cfg); err != nil {
 		fmt.Fprintf(os.Stderr, "エラー: %v\n", err)
 		return 1
 	}
 	return 0
+}
+
+// applyEvalDefaults は録音時と同じく、--final-strategy を指定しなければ
+// backend に合った既定 (cohere は whole、それ以外は hybrid) を使う。
+func applyEvalDefaults(fs *flag.FlagSet, cfg *config.Config) {
+	if !flagSet(fs, "final-strategy") {
+		cfg.FinalStrategy = config.DefaultFinalStrategy(cfg.Backend)
+	}
+}
+
+// flagSet は name のフラグがコマンドラインで指定されたかを返す。
+func flagSet(fs *flag.FlagSet, name string) bool {
+	set := false
+	fs.Visit(func(f *flag.Flag) {
+		if f.Name == name {
+			set = true
+		}
+	})
+	return set
 }
 
 func evalRun(fleurs, split, manifest, out, label string, limit, long int, seed uint64, rawLevel bool, bgNoise string, bgLevel float64, cfg config.Config) error {

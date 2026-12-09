@@ -410,7 +410,7 @@ HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_DATASETS_OFFLINE=1 \
 
 - Pythonとモデルは**絶対パス**で指定します（YAMLでは `transcription.cohere_python` / `cohere_model`）。
 - `--final-strategy` を省略すると `whole`（区間全体を1回認識）になります。録音時と同じ経路での評価（下記「録音時と同じ経路で比べる」）で、
-  `whole` は `hybrid` より CER が低く（3.59% 対 4.03%、有意差あり）、推論時間も約半分だったためです。`--final-strategy hybrid` も指定できます。
+  `whole` は `hybrid` より CER が低く（3.59% 対 4.03%、有意差あり。長い発話を 12 秒ちょうどで区切っていたときの測定）、推論時間も約半分だったためです。`--final-strategy hybrid` も指定できます。
 
 <a id="setup-claude"></a>
 
@@ -1360,7 +1360,7 @@ F=~/.cache/sokki-eval/fleurs-ja; R=~/.cache/sokki-eval/results
 - `--vad-threshold` などの区間検出の設定は録音時と同じフラグで変えられます。
 - 間の長さと雑音は `--seed` で決まり、同じ種なら毎回同じ音声になります。
 
-結果（FLEURS 日本語、5 発話ずつ 65 本、Apple Silicon、2026-12 時点）:
+結果（FLEURS 日本語、5 発話ずつ 65 本、Apple Silicon、2026-12 時点。長い発話を 12 秒ちょうどで区切っていたときの測定）:
 
 | backend | final_strategy | CER | RTF |
 |---|---|---|---|
@@ -1371,10 +1371,12 @@ F=~/.cache/sokki-eval/fleurs-ja; R=~/.cache/sokki-eval/results
 
 Cohere では `whole` が `hybrid` より有意に良く（差 −0.44 pt、95% 区間 [−0.65, −0.25]）、Whisper では差は誤差の範囲でした。
 発話ごとの評価（Cohere 2.32%、Whisper 4.74%）との差は、区間の切れ目での誤りや重複抑制など経路由来の分です。
+現在の既定（最長 20 秒、手前 5 秒のうち最も静かな位置で区切る）では、Cohere `whole` は 2.91% です
+（[docs/asr-pipeline.md](docs/asr-pipeline.md) の 2.2）。
 
 #### 小さい声・雑音下での区間検出
 
-区間検出の既定値（`--vad-*`）を見直した前後の比較です（Cohere、`whole`、上と同じ 65 本）。
+区間検出の既定値（`--vad-*`）を見直した前後の比較です（Cohere、`whole`、上と同じ 65 本。12 秒ちょうどで区切っていたときの測定）。
 「元の音量」は `--raw-level`、雑音は `--bg-noise` で重ねたもので、括弧内は雑音の音量（dBFS）です。
 
 | 条件 | 見直し前 | 見直し後 |
