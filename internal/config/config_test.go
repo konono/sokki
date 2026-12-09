@@ -123,6 +123,8 @@ func TestDefaultVADDetectsQuietSpeech(t *testing.T) {
 		MinSpeech:       cfg.MinSpeech, MaxSegment: cfg.MaxSegment,
 		Preroll: cfg.Preroll, FloorRatio: cfg.VADFloorRatio,
 		AbsThreshold: cfg.VADAbsThreshold,
+		ReleaseRatio: cfg.VADReleaseRatio, MinVoiced: cfg.VADMinVoiced,
+		InitialFloor: cfg.VADInitialFloor, VoicedOnset: cfg.VADVoicedOnset,
 	})
 	tone := func(amp float64) []int16 {
 		frame := make([]int16, 320)
