@@ -298,7 +298,7 @@ Superwhisperの `models/` 配下にあるCoreML形式は対象外です。
 ```sh
 mkdir -p "$HOME/.config/sokki"
 cp examples/config-profiles.yaml "$HOME/.config/sokki/config.yaml"
-$EDITOR "$HOME/.config/sokki/config.yaml"  # device・モデル・保存先を確認
+$EDITOR "$HOME/.config/sokki/config.yaml"  # device・保存先を確認
 ./bin/sokki profiles                 # 同じ設定ファイルの名前とパスを一覧。録音しない
 ./bin/sokki --profile japanese
 ./bin/sokki --profile english
@@ -308,10 +308,11 @@ $EDITOR "$HOME/.config/sokki/config.yaml"  # device・モデル・保存先を�
 ```
 
 見本は[config-profiles.yaml](examples/config-profiles.yaml)に、japanese
-（Whisper日本語＋Claude要約）、english（Whisper英語＋Claude要約・日本語翻訳）、
-transcription-only（英語の原文だけ）をまとめています。
-実機の入力デバイス、Whisperモデル、保存先を確認してから使ってください。
-選んだ構成に必要なWhisper/Claude等は別途導入します。sokkiは依存・モデルを自動取得しません。
+（日本語＋Claude要約）、english（英語＋Claude要約・日本語翻訳）、
+transcription-only（英語の原文だけ）をまとめています。音声認識はどれも既定の Cohere で、
+環境は初回起動時か `sokki setup` で用意します。実機の入力デバイスと保存先を確認してから使ってください。
+Whisper を使う場合だけ `transcription.backend: whisper` と GGML モデルを書き、whisper-server とモデルを別途用意します。
+要約に使う Claude 等も別途導入します。
 
 `--profile` は通常の録音起動に付けます。`sokki profiles [--config FILE]` は一覧専用で、
 モデル・音声デバイス・ネットワークを開きません。組み込みの profile は出どころが `(組み込み)` と表示されます。

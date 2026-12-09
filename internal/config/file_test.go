@@ -386,6 +386,33 @@ func TestExampleConfigIsValid(t *testing.T) {
 	}
 }
 
+// profile の見本をコピーしても、共通 root と各 profile は既定の Cohere を使う
+// (whisper は利用者が明示したときだけ。見本が whisper を選ぶと、Cohere の用意だけでは動かない)。
+func TestProfileExampleUsesDefaultBackend(t *testing.T) {
+	path := filepath.Join("..", "..", "examples", "config-profiles.yaml")
+	f, err := Load(path, true)
+	if err != nil {
+		t.Fatalf("profile の見本が読み込めない: %v", err)
+	}
+	fs := flag.NewFlagSet("t", flag.ContinueOnError)
+	if got := Resolve(Default(), Default(), fs, f); got.Backend != BackendCohere || got.FinalStrategy != DefaultFinalStrategy(BackendCohere) {
+		t.Errorf("共通 root: backend=%q final_strategy=%q", got.Backend, got.FinalStrategy)
+	}
+	if len(f.Profile) == 0 {
+		t.Fatal("見本に profile が無い")
+	}
+	for name := range f.Profile {
+		sel, err := f.SelectProfile(name, path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := ResolveSelected(Default(), Default(), fs, f, sel)
+		if got.Backend != BackendCohere {
+			t.Errorf("profile %s: backend=%q", name, got.Backend)
+		}
+	}
+}
+
 // --- REVIEW.md [P1] 空欄を黙って既定値へ戻さない ---
 
 // 指定された capture.device / transcription.language / output.directory の

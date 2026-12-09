@@ -101,3 +101,19 @@ func TestLoadCohereFromYAML(t *testing.T) {
 		t.Fatalf("yaml not applied: %+v", cfg)
 	}
 }
+
+// whisper のモデルが無いときは、whisper が選ばれていることと既定 (Cohere) への戻し方を添える。
+func TestResolveRecognitionModelWhisperMissingExplainsBackend(t *testing.T) {
+	fakeHome(t)
+	c := Default()
+	c.Backend = BackendWhisper
+	_, err := c.ResolveRecognitionModel()
+	if err == nil {
+		t.Fatal("モデルが無いのにエラーにならなかった")
+	}
+	for _, want := range []string{"ggml 形式の Whisper モデルが見つかりません", "transcription.backend: whisper", "既定の Cohere"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Errorf("%q が無い:\n%v", want, err)
+		}
+	}
+}
