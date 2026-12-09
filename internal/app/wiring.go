@@ -17,14 +17,15 @@ import (
 
 // newView は画面出力を決める。
 //
-// TTY で自動要約を表示する場合、または AI から起動された場合に上下分割にする。
-// 非 TTY と自動要約なしの手動実行は従来どおりの行出力を保つ。
+// TTY で会議ボードを表示する場合 (ShowBoard) か翻訳する場合に上下分割にする。
+// 非 TTY とボードなしの実行は従来どおりの行出力を保つ。
 func newView(con *ui.Console, cfg config.Config) *view {
 	v := &view{con: con, autoSummary: cfg.AutoSummary}
 	if cfg.TranslateMode != "" {
 		v.display = newAsyncTranslationView()
 	}
-	if !con.IsTTY() || cfg.TranslateMode == "" && (!cfg.ShowBoard || cfg.PaneRole == "" && !cfg.AutoSummary) {
+	// ShowBoard は呼び出し側で確定済み (--board か config.DefaultShowBoard)。
+	if !con.IsTTY() || cfg.TranslateMode == "" && !cfg.ShowBoard {
 		return v
 	}
 	rows, cols := ui.TermSize()

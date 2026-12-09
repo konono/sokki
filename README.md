@@ -5,7 +5,7 @@
 
 - **音声認識はすべて手元の PC で動きます**（既定は Cohere Transcribe 2。whisper.cpp と Qwen3-ASR も選べます）
 - **音声は保存しません**（テキストのみ）
-- 既定で有効な**自動要約では、確定した会議テキストを設定した AI（既定は Claude）へ送ります**。要らなければ `--auto-summary=false`
+- 会議ボードの**自動要約**は既定で無効です。有効にすると（`--auto-summary`、または設定ファイルに `summary.enabled: true`）、**確定した会議テキストを設定した AI（既定は Claude）へ送ります**
 - 録画・録音済みの**動画や音声ファイル**も文字起こしできます（`.txt` と字幕 `.srt`）
 
 会議の音は、仮想オーディオデバイス（macOS は Loopback か無料の BlackHole、Windows は無料の VB-CABLE）経由で取り込みます
@@ -21,14 +21,14 @@ Apple Silicon の Mac を推奨します（既定の音声認識が GPU (MPS) �
 
 ### 事前に用意するもの・自動で用意されるもの
 
-既定の構成（Cohere で文字起こし + Claude で自動要約）の場合です。
+既定の構成（Cohere で文字起こし。自動要約は無効）の場合です。
 
 | | macOS | Windows |
 |---|---|---|
 | **自分で用意する** | Go 1.26 以上と uv（`brew install go uv`）<br>Loopback か BlackHole 2ch（会議の音を取る仮想デバイス） | Go 1.26 以上と uv（`winget`）<br>VB-CABLE（会議の音を取る仮想デバイス） |
 | **初回に許可する** | ターミナルアプリのマイク利用（初回に macOS が確認） | 設定の「デスクトップ アプリがマイクにアクセスできるようにする」 |
 | **sokki が自動で用意する**（初回起動時に確認、または `sokki setup`） | Python 3.12 の隔離環境・依存・モデル（約 5 GB）と ffmpeg を `~/.local/share/sokki/cohere` に | 同じものを `%LOCALAPPDATA%\sokki\cohere` に |
-| **任意**（無くても文字起こしは動く） | Claude Code CLI（`claude`）。無ければ自動要約だけ無効 | 同左 |
+| **任意**（自動要約・ライブ翻訳を使う場合だけ） | Claude Code CLI（`claude`）か Ollama | 同左 |
 | **要らない** | Homebrew の ffmpeg、Python、Hugging Face のアカウント、設定ファイル、whisper.cpp | ffmpeg、Python、Git、Hugging Face のアカウント、設定ファイル |
 
 - uv が無い macOS では `python3.12`（`brew install python@3.12`）でも用意できます。Windows は uv が必須です。
@@ -55,8 +55,8 @@ sokki                                            # 初回は音声認識の環�
    `~/.local/share/sokki/cohere` に用意します（約 5 GB、回線により数分〜十数分）。`sokki setup` で先に用意することもできます。
    uv が無い場合は `python3.12`（`brew install python@3.12`）を使います。
 3. 初回はmacOSがマイク（入力デバイス）の利用許可を求めます。ターミナルアプリを許可してください。
-4. 自動要約には Claude Code CLI（`claude`）を使います。未導入なら要約だけ無効になり、文字起こしは続けます
-   （[Claude](docs/ai.md#setup-claude)。要約しないなら `--auto-summary=false`）。
+4. 会議ボードの自動要約は既定で無効です。使う場合は `--auto-summary`（または設定ファイルに `summary.enabled: true`）を指定し、
+   Claude Code CLI（`claude`）を用意します（[Claude](docs/ai.md#setup-claude)）。`claude` が無ければ要約だけ無効になり、文字起こしは続けます。
 
 保存先は既定でカレントディレクトリの `transcripts/` です。設定ファイルで変えられます（[設定ファイル](docs/configuration.md#設定ファイル)）。
 
@@ -87,7 +87,7 @@ sokki                                            # 初回は音声認識の環�
    Windows では CPU で認識するため（`sokki setup` が入れる PyTorch は CPU 版です）、Apple Silicon の Mac より時間がかかります
    （CI の 4 コア環境で、37 秒の音声に約 3.5 分）。メモリが 16 GB 未満の PC では省メモリの形式 (bfloat16) を使います。
 3. マイクへのアクセスが許可されている必要があります（設定 → プライバシーとセキュリティ → マイク →「デスクトップ アプリがマイクにアクセスできるようにする」）。
-4. 自動要約は Mac と同じく Claude Code CLI（`claude`）を使います。
+4. 自動要約（既定は無効）を使う場合は、Mac と同じく Claude Code CLI（`claude`）を使います。
 
 AI からの録音操作（`sokki mcp`）は Zellij / tmux を前提にしているため、Windows では使えません。
 
@@ -118,16 +118,16 @@ sokki --help                 # よく使うオプション (すべては sokki h
 ## できることと、選ぶ構成
 
 **音声認識を1つ、要約・翻訳で共通に使うLLMを1つ選び、必要なものだけ用意してください。**
-既定は **Cohere + Claude要約** です。要約なしなら `--auto-summary=false` を明示します。翻訳は `--translate en-ja` で有効にします。
+既定は **Cohere で文字起こしだけ**（自動要約・翻訳は無効）です。要約は `--auto-summary`、翻訳は `--translate en-ja` で有効にします。
 
 | やりたいこと | 選択・設定 | 追加で必要なもの | 準備手順 |
 |---|---|---|---|
 | 会議を文字起こしして `.txt` 保存 | `--backend cohere`（既定） | 初回起動時（または `sokki setup`）に自動で用意（約 5 GB） | [Cohere](docs/backends.md#setup-cohere) |
 | whisper.cppで文字起こし | `--backend whisper` | whisper.cpp の `whisper-server` + GGML音声認識モデル | [Whisper](docs/backends.md#setup-whisper) |
 | Qwenで日本語を文字起こし | `--backend qwen --final-strategy whole` | Apple Silicon、Python 3.12隔離環境、MLX系依存、Qwen3-ASR BF16モデル | [Qwen](docs/backends.md#setup-qwen) |
-| 文字起こしだけ使う | `--auto-summary=false --translate ""` | LLM用ツール不要 | 上の音声認識をどちらか準備 |
-| Claudeで会議ボード・議事録を自動更新 | `--llm-provider claude`（既定） | Claude Code CLI、利用可能な認証・契約、ネット接続 | [Claude](docs/ai.md#setup-claude) |
-| ローカルLLMで自動要約を試す | `--llm-provider ollama --llm-model MODEL` | 起動済みOllama、取得済みローカルLLM | [Ollama](docs/ai.md#setup-ollama) |
+| 文字起こしだけ使う | 指定不要（既定） | LLM用ツール不要 | 上の音声認識をどれか準備 |
+| Claudeで会議ボード・議事録を自動更新 | `--auto-summary`（AI は `--llm-provider claude` が既定） | Claude Code CLI、利用可能な認証・契約、ネット接続 | [Claude](docs/ai.md#setup-claude) |
+| ローカルLLMで自動要約を試す | `--auto-summary --llm-provider ollama --llm-model MODEL` | 起動済みOllama、取得済みローカルLLM | [Ollama](docs/ai.md#setup-ollama) |
 | 英語会議を日本語にライブ翻訳 | `--profile en`（= `--lang en --translate en-ja`） | 共通設定で選ぶClaudeまたはOllama（音声認識は既定の Cohere。whisper も可） | [翻訳](docs/usage.md#setup-translation) |
 | 録画・録音済みのファイルを文字起こし | `sokki transcribe FILE\|DIR...` | ffmpeg（`sokki setup` が用意）。要約は `--summary` 指定時だけ | [ファイル](docs/usage.md#transcribe-files) |
 | AIに録音開始・停止や議事録参照を頼む | `sokki mcp` | MCP対応クライアント、panecom、Zellijまたはtmux | [MCP](docs/ai.md#setup-mcp) |

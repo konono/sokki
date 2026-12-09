@@ -326,23 +326,31 @@ func TestNonTTYViewHasNoSplit(t *testing.T) {
 	}
 }
 
-// 自動要約が有効な手動実行では、要約を確認できるよう分割表示する。
-func TestManualAutoSummaryShowsSplit(t *testing.T) {
-	var buf bytes.Buffer
-	cfg := config.Default() // PaneRole 未設定
-	v := newView(ui.NewWith(&buf, true), cfg)
-	if v.split == nil {
-		t.Fatal("手動実行の自動要約を表示できない")
-	}
-}
-
-func TestManualWithoutAutoSummaryHasNoSplit(t *testing.T) {
-	var buf bytes.Buffer
-	cfg := config.Default()
-	cfg.AutoSummary = false
-	v := newView(ui.NewWith(&buf, true), cfg)
-	if v.split != nil {
-		t.Fatal("自動要約なしの手動実行で分割表示が有効になった")
+// TTY では、確定した ShowBoard (--board か config.DefaultShowBoard) のとおりに分割表示する。
+// 自動要約なしで AI 連携だけ (--session-id など) の場合も、AI が publish_summary で書くボードを表示する。
+func TestViewFollowsShowBoard(t *testing.T) {
+	for name, tc := range map[string]struct {
+		mod  func(*config.Config)
+		want bool
+	}{
+		"既定 (要約なし・手動)":        {func(c *config.Config) {}, false},
+		"自動要約あり":              {func(c *config.Config) { c.AutoSummary = true }, true},
+		"AI連携だけ (session-id)": {func(c *config.Config) { c.SessionID = "id1"; c.EnableAI = true }, true},
+		"--board を明示":         {func(c *config.Config) { c.ShowBoard = true }, true},
+		"--board=false を明示":   {func(c *config.Config) { c.AutoSummary = true; c.EnableAI = true; c.ShowBoard = false }, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var buf bytes.Buffer
+			cfg := config.Default()
+			tc.mod(&cfg)
+			if !strings.Contains(name, "明示") {
+				cfg.ShowBoard = config.DefaultShowBoard(cfg)
+			}
+			v := newView(ui.NewWith(&buf, true), cfg)
+			if got := v.split != nil; got != tc.want {
+				t.Fatalf("分割表示 = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }
 
