@@ -42,9 +42,13 @@ type Options struct {
 	SilenceHangover time.Duration // この長さの無音で発話終了とみなす
 	MinSpeech       time.Duration // これより短い区間は捨てる
 	MaxSegment      time.Duration // 無音が来なくてもここで強制的に切る
-	Preroll         time.Duration // 発話開始前にさかのぼって残す長さ
-	FloorRatio      float64       // 雑音フロアの何倍を発話とみなすか
-	AbsThreshold    float64       // 雑音フロアによらない下限しきい値
+	// SplitSearch は MaxSegment で区切るとき、手前のこの幅から音の最も小さい位置を探して
+	// 区切る (0 なら MaxSegment ちょうどで切る)。ちょうどで切ると語の途中で切れ、
+	// その語が前後の区間に分かれて誤認識されやすい。区切った後ろの音声は次の区間に持ち越す。
+	SplitSearch  time.Duration
+	Preroll      time.Duration // 発話開始前にさかのぼって残す長さ
+	FloorRatio   float64       // 雑音フロアの何倍を発話とみなすか
+	AbsThreshold float64       // 雑音フロアによらない下限しきい値
 	// ReleaseRatio は発話中に「無音」とみなす音量を、その区間の話し声の大きさに
 	// 対する比で決める (0 で無効)。0.1 なら話し声より 20 dB 小さい音を無音とする。
 	// 下限しきい値を下げて小さい声を拾えるようにすると、大きい声の話者では
@@ -99,10 +103,16 @@ type Segmenter struct {
 	// floorLearned は雑音床を定常音・雑音の区間から学んだか、floorFrames は無音中に
 	// 雑音床を更新したフレーム数。VoicedOnset で雑音床を判定に使ってよいか
 	// (起動直後の高めの初期値のままでないか) の目安にする。
-	floorLearned      bool
-	floorFrames       int
-	segLags           []int // 区間内の有声フレームの周期 (自己相関が最大の遅れ)
-	stationaryChecked bool  // 現在の区間で定常音の判定を済ませたか
+	floorLearned bool
+	floorFrames  int
+	segLags      []int // 区間内の有声フレームの周期 (自己相関が最大の遅れ)
+	// 区間内のフレームごとの判定 (segLevels と同じ並び)。MaxSegment で途中から区切るとき、
+	// 前後それぞれの発話・有声の長さを数え直すのに使う。
+	segSpeech         []bool
+	segVoiced         []bool
+	segPreroll        int  // current の先頭にある preroll のサンプル数 (segLevels の 0 番目より前)
+	stationaryChecked bool // 現在の区間で定常音の判定を済ませたか
+	carried           bool // 現在の区間は最大長で区切った後ろの続き (発話の途中から始まる)
 	discarded         []Discard
 }
 
@@ -240,11 +250,13 @@ func (s *Segmenter) Push(frame []int16) []Event {
 	} else {
 		s.silentCount++
 	}
+	s.segLevels = append(s.segLevels, level)
+	s.segSpeech = append(s.segSpeech, speech)
+	s.segVoiced = append(s.segVoiced, voiced && speech)
 	if s.opt.MinVoiced > 0 {
 		if voiced && speech {
 			s.voicedSamp += int64(len(frame))
 		}
-		s.segLevels = append(s.segLevels, level)
 		if s.unvoicedTooLong() || s.stationaryTooLong() {
 			// 母音を含まないまま、または音量の起伏がないまま長く続く区間は雑音とみなして捨て、その音量を
 			// 雑音床として学ぶ。雑音床は無音中にしか更新しないため、雑音が
@@ -266,6 +278,12 @@ func (s *Segmenter) Push(frame []int16) []Event {
 		}
 	case segLen >= s.durToSamples(s.opt.MaxSegment):
 		// 長すぎる発話は区切って確定させ、そのまま次の区間を継続する。
+		if s.opt.SplitSearch > 0 {
+			if ev, ok := s.splitAtQuietest(); ok {
+				events = append(events, ev)
+			}
+			break
+		}
 		if ev, ok := s.finish(); ok {
 			events = append(events, ev)
 		}
@@ -299,7 +317,11 @@ func (s *Segmenter) beginSpeech() {
 	s.voicedSamp = 0
 	s.segLevels = s.segLevels[:0]
 	s.segLags = s.segLags[:0]
+	s.segSpeech = s.segSpeech[:0]
+	s.segVoiced = s.segVoiced[:0]
+	s.segPreroll = len(s.current)
 	s.stationaryChecked = false
+	s.carried = false
 	s.segStart = s.totalSamp - int64(len(s.current))
 	if s.segStart < 0 {
 		s.segStart = 0
@@ -313,6 +335,7 @@ func (s *Segmenter) finish() (Event, bool) {
 	start := s.segStart
 	speech := s.speechSamp
 	voiced := s.voicedSamp
+	carried := s.carried
 	trailing := int64(s.silentCount) * int64(s.opt.FrameSamples)
 	// 録音の終了などで unvoicedAbort より短いまま確定する区間も、定常音だけなら捨てる。
 	stationary := s.opt.VoicedOnset && s.levelsStationary(stationaryMinFrames)
@@ -326,12 +349,20 @@ func (s *Segmenter) finish() (Event, bool) {
 	s.onsetCount = 0
 	s.speechSamp = 0
 	s.voicedSamp = 0
+	s.carried = false
 	s.preroll = s.preroll[:0]
 
+	// 最大長で区切った後ろの続きは、短く終わっても捨てない。前の区間と合わせて
+	// 1 つの発話なので、ここで捨てると発話の末尾が欠ける。発話を 1 フレームも
+	// 含まない (区切った後は無音だけ) なら、失う発話はないので捨てる。
+	short := speech < s.durToSamples(s.opt.MinSpeech) ||
+		s.opt.MinVoiced > 0 && voiced < s.durToSamples(s.opt.MinVoiced)
+	if carried && speech > 0 {
+		short = false
+	}
 	// 発話そのものの長さで足切りする (preroll や後続無音は数えない)。
 	// 有声音の判定が有効なら、母音を含まない区間 (息・物音) も捨てる。
-	if speech < s.durToSamples(s.opt.MinSpeech) ||
-		s.opt.MinVoiced > 0 && voiced < s.durToSamples(s.opt.MinVoiced) || stationary {
+	if short || stationary {
 		s.discarded = append(s.discarded, Discard{
 			Start: s.samplesToDur(start), End: s.samplesToDur(start + int64(len(audio))),
 			Samples: len(audio), SpeechSamples: speech,
@@ -444,4 +475,96 @@ func (s *Segmenter) Flush() (Event, bool) {
 		return Event{}, false
 	}
 	return s.finish()
+}
+
+// quietWindowFrames は区切り位置を探すときに平均する音量の幅 (5 フレーム = 100ms)。
+const quietWindowFrames = 5
+
+// splitAtQuietest は MaxSegment に達した区間を、手前 SplitSearch の幅で 100ms の平均音量が
+// 最も小さい位置 (語の切れ目) で区切る。前を確定区間として返し、後ろは次の区間の先頭として
+// 発話を続ける。音声は前後どちらかに入る (前半の末尾の無音は通常の確定と同じく削る)。
+func (s *Segmenter) splitAtQuietest() (Event, bool) {
+	n := len(s.segLevels)
+	frameDur := float64(s.opt.FrameSamples) / float64(s.opt.SampleRate)
+	lo := n - int(s.opt.SplitSearch.Seconds()/frameDur)
+	// 前半では切らない。--split-search が最大長以上でも、区間の頭だけが
+	// 短すぎて捨てられる (音声を失う) ことがないようにする。
+	if lo < n/2 {
+		lo = n / 2
+	}
+	if lo < quietWindowFrames {
+		lo = quietWindowFrames
+	}
+	cut := n // 探す範囲が無ければ MaxSegment ちょうどで切る
+	best := math.Inf(1)
+	for k := lo; k+quietWindowFrames/2 < n; k++ {
+		var sum float64
+		for _, v := range s.segLevels[k-quietWindowFrames/2 : k+quietWindowFrames/2+1] {
+			sum += v
+		}
+		// 同じ音量なら後ろ (区間を長く保つ側) を選ぶ。
+		if sum <= best {
+			best, cut = sum, k
+		}
+	}
+	off := s.segPreroll + cut*s.opt.FrameSamples
+	if off >= len(s.current) {
+		ev, ok := s.finish()
+		s.beginSpeech()
+		return ev, ok
+	}
+
+	tail := append([]int16(nil), s.current[off:]...)
+	tailLevels := append([]float64(nil), s.segLevels[cut:]...)
+	tailSpeech := append([]bool(nil), s.segSpeech[cut:]...)
+	tailVoiced := append([]bool(nil), s.segVoiced[cut:]...)
+	count := func(flags []bool) int64 {
+		var c int64
+		for _, f := range flags {
+			if f {
+				c += int64(s.opt.FrameSamples)
+			}
+		}
+		return c
+	}
+	trailingSilent := func(flags []bool) int {
+		c := 0
+		for i := len(flags) - 1; i >= 0 && !flags[i]; i-- {
+			c++
+		}
+		return c
+	}
+	start := s.segStart
+	nextInterm := s.nextInterm
+	speechLevel := s.speechLevel
+
+	// 前半を確定する (破棄の判定は通常の確定と同じ)。
+	s.current = s.current[:off]
+	s.segLevels = s.segLevels[:cut]
+	s.segSpeech = s.segSpeech[:cut]
+	s.segVoiced = s.segVoiced[:cut]
+	s.speechSamp = count(s.segSpeech)
+	s.voicedSamp = count(s.segVoiced)
+	s.silentCount = trailingSilent(s.segSpeech)
+	ev, ok := s.finish()
+
+	// 後半を新しい区間として続ける。
+	s.inSpeech = true
+	s.onsetCount = 0
+	s.current = tail
+	s.segStart = start + int64(off)
+	s.segPreroll = 0
+	s.segLevels = append(s.segLevels[:0], tailLevels...)
+	s.segSpeech = append(s.segSpeech[:0], tailSpeech...)
+	s.segVoiced = append(s.segVoiced[:0], tailVoiced...)
+	s.segLags = s.segLags[:0]
+	s.speechSamp = count(tailSpeech)
+	s.voicedSamp = count(tailVoiced)
+	s.silentCount = trailingSilent(tailSpeech)
+	s.stationaryChecked = false
+	// 前半を確定できたときだけ続きとして扱う (前半が雑音として捨てられたなら続きも雑音)。
+	s.carried = ok
+	s.speechLevel = speechLevel
+	s.nextInterm = nextInterm
+	return ev, ok
 }

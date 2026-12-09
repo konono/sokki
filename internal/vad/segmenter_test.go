@@ -1,6 +1,7 @@
 package vad
 
 import (
+	"fmt"
 	"math"
 	"testing"
 	"time"
@@ -621,5 +622,142 @@ func TestSustainedVowelIsNotStationary(t *testing.T) {
 	}
 	if got := len(finals(evs)); got != 1 {
 		t.Fatalf("持続母音が確定しなかった: %d", got)
+	}
+}
+
+// MaxSegment に達したら、手前 SplitSearch の幅で最も静かな位置 (語の切れ目) で区切り、
+// 後ろの音声は次の区間の先頭に持ち越す。
+func TestSplitAtQuietestPoint(t *testing.T) {
+	run := func(search time.Duration) []Event {
+		opt := quietVoicedOptions()
+		opt.MaxSegment = 12 * time.Second
+		opt.SplitSearch = search
+		s := New(opt)
+		var evs []Event
+		for i := 0; i < 75; i++ {
+			evs = append(evs, s.Push(tone(0.0001))...)
+		}
+		// 10 秒話し、0.2 秒の短い間 (確定しない長さ) をはさんで 6 秒話す。
+		n := 0
+		for i := 0; i < 500; i++ {
+			evs = append(evs, s.Push(syllable(0.02, n))...)
+			n++
+		}
+		for i := 0; i < 10; i++ {
+			evs = append(evs, s.Push(tone(0.0001))...)
+		}
+		for i := 0; i < 300; i++ {
+			evs = append(evs, s.Push(syllable(0.02, n))...)
+			n++
+		}
+		for i := 0; i < 60; i++ {
+			evs = append(evs, s.Push(tone(0.0001))...)
+		}
+		return finals(evs)
+	}
+	speechStart := 1500 * time.Millisecond
+	gap := speechStart + 10*time.Second // 間の始まり
+	exact := run(0)
+	if len(exact) != 2 || exact[0].End-exact[0].Start != 12*time.Second {
+		t.Fatalf("SplitSearch なしは 12 秒ちょうどで切るはず: %v", spans(exact))
+	}
+	got := run(3 * time.Second)
+	if len(got) != 2 {
+		t.Fatalf("2 区間になるはず: %v", spans(got))
+	}
+	if got[0].End < gap || got[0].End > gap+200*time.Millisecond {
+		t.Fatalf("間 (%v〜%v) で区切るはず: %v", gap, gap+200*time.Millisecond, spans(got))
+	}
+	if got[1].Start != got[0].End {
+		t.Fatalf("後ろの区間は区切った位置から続くはず: %v", spans(got))
+	}
+	// 区切った後ろの発話 (約 6 秒) が丸ごと後ろの区間に入る。
+	if got[1].End-got[1].Start < 6*time.Second {
+		t.Fatalf("後ろの区間が短い: %v", spans(got))
+	}
+}
+
+func spans(evs []Event) []string {
+	var out []string
+	for _, e := range evs {
+		out = append(out, fmt.Sprintf("%v-%v", e.Start, e.End))
+	}
+	return out
+}
+
+// 探す幅が最大長以上でも、区間の前半では切らない (頭だけが短く残って捨てられないため)。
+func TestSplitSearchNeverCutsFirstHalf(t *testing.T) {
+	opt := quietVoicedOptions()
+	opt.MaxSegment = 12 * time.Second
+	opt.SplitSearch = 30 * time.Second
+	s := New(opt)
+	var evs []Event
+	for i := 0; i < 75; i++ {
+		evs = append(evs, s.Push(tone(0.0001))...)
+	}
+	// 2 秒話し、0.2 秒の間をはさんで 14 秒話す。最も静かなのは前半にある間。
+	n := 0
+	for i := 0; i < 100; i++ {
+		evs = append(evs, s.Push(syllable(0.02, n))...)
+		n++
+	}
+	for i := 0; i < 10; i++ {
+		evs = append(evs, s.Push(tone(0.0001))...)
+	}
+	for i := 0; i < 700; i++ {
+		evs = append(evs, s.Push(syllable(0.02, n))...)
+		n++
+	}
+	for i := 0; i < 60; i++ {
+		evs = append(evs, s.Push(tone(0.0001))...)
+	}
+	got := finals(evs)
+	if len(got) != 2 {
+		t.Fatalf("2 区間になるはず: %v", spans(got))
+	}
+	if d := got[0].End - got[0].Start; d < 6*time.Second {
+		t.Fatalf("前半で切っている (%v): %v", d, spans(got))
+	}
+	if got[1].Start != got[0].End {
+		t.Fatalf("後ろの区間は区切った位置から続くはず: %v", spans(got))
+	}
+}
+
+// 最大長の直前で区切り、続きが短いまま発話が終わっても、続きを捨てない
+// (MinSpeech・MinVoiced に届かなくても、前の区間と合わせて 1 つの発話)。
+func TestShortCarriedTailIsKept(t *testing.T) {
+	opt := quietVoicedOptions()
+	opt.MinSpeech = 400 * time.Millisecond
+	opt.MaxSegment = 2 * time.Second
+	opt.SplitSearch = 500 * time.Millisecond
+	s := New(opt)
+	var evs []Event
+	for i := 0; i < 75; i++ {
+		evs = append(evs, s.Push(tone(0.0001))...)
+	}
+	// 1.4 秒話し、0.1 秒の間をはさんで 0.3 秒話して終わる。区間 (preroll 込み) が
+	// 2 秒に達するのは後ろの発話の途中で、最も静かな間で区切ると続きは 0.3 秒しかない。
+	n := 0
+	for i := 0; i < 70; i++ {
+		evs = append(evs, s.Push(syllable(0.02, n))...)
+		n++
+	}
+	for i := 0; i < 5; i++ {
+		evs = append(evs, s.Push(tone(0.0001))...)
+	}
+	for i := 0; i < 15; i++ {
+		evs = append(evs, s.Push(syllable(0.02, n))...)
+		n++
+	}
+	speechEnd := 1500*time.Millisecond + 1800*time.Millisecond
+	for i := 0; i < 60; i++ {
+		evs = append(evs, s.Push(tone(0.0001))...)
+	}
+	got := finals(evs)
+	if len(got) != 2 {
+		t.Fatalf("区切った前後の 2 区間になるはず: %v", spans(got))
+	}
+	if got[1].Start != got[0].End || got[1].End < speechEnd {
+		t.Fatalf("発話の末尾 (%v) まで含むはず: %v", speechEnd, spans(got))
 	}
 }

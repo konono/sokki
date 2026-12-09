@@ -611,7 +611,8 @@ func TestRealtimeDefaults(t *testing.T) {
 		{"InterimAfter", d.InterimAfter, 1000 * time.Millisecond},
 		{"InterimInterval", d.InterimInterval, 1000 * time.Millisecond},
 		{"SilenceHangover", d.SilenceHangover, 500 * time.Millisecond},
-		{"MaxSegment", d.MaxSegment, 12 * time.Second},
+		{"MaxSegment", d.MaxSegment, 20 * time.Second},
+		{"SplitSearch", d.SplitSearch, 5 * time.Second},
 		{"MinSpeech", d.MinSpeech, 400 * time.Millisecond},
 	}
 	for _, c := range cases {

@@ -92,6 +92,8 @@ func runEvalRun(args []string) int {
 	fs.DurationVar(&cfg.VADMinVoiced, "vad-min-voiced", cfg.VADMinVoiced, "--long で確定に必要な有声音の長さ (0 で無効)")
 	fs.Float64Var(&cfg.VADInitialFloor, "vad-initial-floor", cfg.VADInitialFloor, "--long での雑音床の初期値 (0 なら --vad-threshold)")
 	fs.BoolVar(&cfg.VADVoicedOnset, "vad-voiced-onset", cfg.VADVoicedOnset, "--long で周期を持つ音を雑音床によらず発話とみなす")
+	fs.DurationVar(&cfg.MaxSegment, "max-segment", cfg.MaxSegment, "--long での 1 発話区間の最大長")
+	fs.DurationVar(&cfg.SplitSearch, "split-search", cfg.SplitSearch, "--long で最大長の手前この幅から最も静かな位置を探して区切る (0 で最大長ちょうど)")
 	fs.StringVar(&cfg.FinalStrategy, "final-strategy", cfg.FinalStrategy, "--long での確定処理: hybrid / whole")
 	fs.StringVar(&cfg.Backend, "backend", cfg.Backend, "認識 backend: whisper / qwen / cohere")
 	fs.StringVar(&cfg.Model, "model", "", "whisper の ggml モデル")

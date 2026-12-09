@@ -34,6 +34,7 @@ type Config struct {
 	SilenceHangover time.Duration
 	MinSpeech       time.Duration
 	MaxSegment      time.Duration
+	SplitSearch     time.Duration // MaxSegment の手前この幅で最も静かな位置を探して区切る (0 でちょうど)
 	Preroll         time.Duration
 	VADFloorRatio   float64
 	VADAbsThreshold float64
@@ -101,8 +102,10 @@ func Default() Config {
 		// 約 0.5 秒の無音で発話の終わりとみなし、確定する。
 		SilenceHangover: 500 * time.Millisecond,
 		MinSpeech:       400 * time.Millisecond,
-		// 長い発話は 12 秒で区切って確定する。
-		MaxSegment:    12 * time.Second,
+		// 長い発話は 20 秒で区切って確定する。区切る位置は手前 5 秒のうち最も静かな
+		// 位置にし、語の途中で切らない (12 秒ちょうどより CER が約 0.6 pt 良い)。
+		MaxSegment:    20 * time.Second,
+		SplitSearch:   5 * time.Second,
 		Preroll:       300 * time.Millisecond,
 		VADFloorRatio: 3.0,
 		// 下限しきい値は小さい声 (約 -60 dBFS) も拾えるよう低くし、雑音は次の仕組みで

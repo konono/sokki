@@ -23,6 +23,7 @@ func segmenterFor(cfg config.Config) *vad.Segmenter {
 		SilenceHangover: cfg.SilenceHangover,
 		MinSpeech:       cfg.MinSpeech,
 		MaxSegment:      cfg.MaxSegment,
+		SplitSearch:     cfg.SplitSearch,
 		Preroll:         cfg.Preroll,
 		FloorRatio:      cfg.VADFloorRatio,
 		AbsThreshold:    cfg.VADAbsThreshold,

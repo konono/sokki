@@ -81,6 +81,7 @@ func resolve(base, parsed Config, fs *flag.FlagSet, file, selected *File) Config
 	out.InterimAfter = parsed.InterimAfter
 	out.InterimInterval = parsed.InterimInterval
 	out.MaxSegment = parsed.MaxSegment
+	out.SplitSearch = parsed.SplitSearch
 	out.VADAbsThreshold = parsed.VADAbsThreshold
 	out.VADReleaseRatio = parsed.VADReleaseRatio
 	out.VADMinVoiced = parsed.VADMinVoiced
