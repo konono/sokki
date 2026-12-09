@@ -727,6 +727,7 @@ func TestEverySubcommandHasHelp(t *testing.T) {
 		"sokki eval score":  {"eval", "score", "--help"},
 		"sokki setup":       {"setup", "--help"},
 		"sokki transcribe":  {"transcribe", "--help"},
+		"sokki update":      {"update", "--help"},
 	}
 	for want, args := range cases {
 		out, code := runSokki(t, bin, home, args...)
@@ -810,6 +811,7 @@ func TestHelpRejectsExtraArgs(t *testing.T) {
 		{"help", "setup", "extra"},
 		{"help", "profiles", "extra"},
 		{"help", "eval", "run", "extra"},
+		{"help", "update", "extra"},
 	} {
 		out, code := runSokki(t, bin, home, args...)
 		if code != 2 || !strings.Contains(out, "余分な引数があります") || !strings.Contains(out, "使い方") {
@@ -834,5 +836,14 @@ func TestListAndMCPBadFlagExitCode(t *testing.T) {
 		if code != 2 || !strings.Contains(out, "使い方") {
 			t.Errorf("args=%q exit=%d output:\n%s", args, code, out)
 		}
+	}
+}
+
+// update に余計な引数を付けたら、取得を始めずに使い方を表示して終了コード 2。
+func TestUpdateRejectsExtraArgs(t *testing.T) {
+	bin := buildSokki(t)
+	out, code := runSokki(t, bin, t.TempDir(), "update", "now")
+	if code != 2 || !strings.Contains(out, "sokki update -") || strings.Contains(out, "確認しています") {
+		t.Errorf("exit=%d output:\n%s", code, out)
 	}
 }

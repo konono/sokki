@@ -36,6 +36,7 @@ import (
 //   - eval: 正解付き音声で backend を採点する (設定ファイル・音声デバイスは使わない)
 //   - setup: 既定の音声認識 (Cohere) の Python 環境とモデルを用意する
 //   - transcribe: 動画・音声ファイルを文字起こしする (音声デバイスは使わない)
+//   - update: sokki 自身を GitHub Releases の最新版に入れ替える (設定ファイルは読まない)
 var subcommands = map[string]func(args []string) int{
 	"version":    runVersion,
 	"list":       runList,
@@ -44,6 +45,7 @@ var subcommands = map[string]func(args []string) int{
 	"eval":       runEval,
 	"setup":      runSetup,
 	"transcribe": runTranscribe,
+	"update":     runUpdate,
 }
 
 func main() {
@@ -171,6 +173,7 @@ const rootUsage = `sokki - 会議音声のローカル文字起こし
   sokki eval run|report|score            # 正解付き音声で認識精度を比較
   sokki setup                            # 音声認識 (Cohere) の環境を用意する
   sokki transcribe FILE|DIR...           # 動画・音声ファイルを文字起こし (.txt と .srt)
+  sokki update [--check]                 # sokki を最新版に更新する
   sokki help [サブコマンド]              # この説明、またはサブコマンドの説明を表示
 
   各サブコマンドの説明とオプションは sokki <サブコマンド> --help で表示します。
