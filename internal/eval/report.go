@@ -16,6 +16,7 @@ type Summary struct {
 	Backend  string
 	N        int
 	Failed   int
+	Warned   int // 警告 (一部区間の推論失敗等) のあった単位の数
 	RefChars int
 	Edits    Edits
 	AudioSec float64
@@ -45,6 +46,9 @@ func Summarize(backend string, results []Result) Summary {
 		if r.Error != "" {
 			s.Failed++
 		}
+		if len(r.Warnings) > 0 {
+			s.Warned++
+		}
 		s.RefChars += r.RefChars
 		s.Edits.Substitutions += r.Edits.Substitutions
 		s.Edits.Deletions += r.Edits.Deletions
@@ -58,11 +62,11 @@ func Summarize(backend string, results []Result) Summary {
 // FormatSummaries は集計を表にする。
 func FormatSummaries(sums []Summary) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "%-20s %5s %6s %8s %7s %7s %7s %7s\n",
-		"backend", "N", "failed", "CER", "sub", "del", "ins", "RTF")
+	fmt.Fprintf(&b, "%-20s %5s %6s %6s %8s %7s %7s %7s %7s\n",
+		"backend", "N", "failed", "warned", "CER", "sub", "del", "ins", "RTF")
 	for _, s := range sums {
-		fmt.Fprintf(&b, "%-20s %5d %6d %7.2f%% %7d %7d %7d %7.3f\n",
-			s.Backend, s.N, s.Failed, 100*s.CER(),
+		fmt.Fprintf(&b, "%-20s %5d %6d %6d %7.2f%% %7d %7d %7d %7.3f\n",
+			s.Backend, s.N, s.Failed, s.Warned, 100*s.CER(),
 			s.Edits.Substitutions, s.Edits.Deletions, s.Edits.Insertions, s.RTF())
 	}
 	return b.String()

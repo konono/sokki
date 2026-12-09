@@ -199,19 +199,7 @@ func Run(ctx context.Context, cfg config.Config, con *ui.Console) error {
 		go worker.Run(workerCtx)
 	}
 
-	seg := vad.New(vad.Options{
-		SampleRate:      config.SampleRate,
-		FrameSamples:    config.FrameSamples,
-		SilenceHangover: cfg.SilenceHangover,
-		MinSpeech:       cfg.MinSpeech,
-		MaxSegment:      cfg.MaxSegment,
-		Preroll:         cfg.Preroll,
-		FloorRatio:      cfg.VADFloorRatio,
-		AbsThreshold:    cfg.VADAbsThreshold,
-		ShowInterim:     cfg.ShowInterim,
-		InterimAfter:    cfg.InterimAfter,
-		InterimInterval: cfg.InterimInterval,
-	})
+	seg := segmenterFor(cfg)
 
 	// 推論は 1 本のワーカーで直列化する。確定を優先し、
 	// 滞留中は暫定結果を捨てて取り込みを止めないようにする。
