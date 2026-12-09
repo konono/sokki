@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -19,6 +20,7 @@ import (
 // 専用 pane で sokki が起動した状況を再現する。
 func mockPanecom(t *testing.T, script string) string {
 	t.Helper()
+	skipOnWindows(t)
 	dir := t.TempDir()
 	path := filepath.Join(dir, "panecom")
 	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {
@@ -79,6 +81,7 @@ func recordOnSend(t *testing.T, dir string, st session.State, errMsg string) {
 
 func newLauncher(t *testing.T) *PaneLauncher {
 	t.Helper()
+	skipOnWindows(t)
 	l := NewPaneLauncher("/usr/local/bin/sokki", t.TempDir())
 	l.WaitFor = 5 * time.Second
 	return l
@@ -161,6 +164,7 @@ esac`)
 
 // 起動コマンドに会議の内容が混ざらず、引数が安全に引用されること。
 func TestLaunchCommandLineIsSafe(t *testing.T) {
+	skipOnWindows(t)
 	l := NewPaneLauncher("/path/to/sokki", "/base")
 	got := l.commandLine("20261016-150405", LaunchOptions{
 		OutputDir: "out dir",
@@ -283,6 +287,7 @@ esac`)
 // 未登録なら作業ディレクトリが使われる。MCP サーバーは AI pane から
 // 起動されるため、CWD をそのまま使うのが最も一致しやすい。
 func TestDefaultBaseDirUsesWorkingDirectory(t *testing.T) {
+	skipOnWindows(t)
 	sub := filepath.Join(t.TempDir(), "a", "b")
 	if err := os.MkdirAll(sub, 0o755); err != nil {
 		t.Fatal(err)
@@ -331,6 +336,7 @@ esac`)
 }
 
 func TestDefaultBaseDirRespectsEnv(t *testing.T) {
+	skipOnWindows(t)
 	t.Setenv("SOKKI_PANECOM_DIR", "/explicit/dir")
 	if got := DefaultBaseDir(); got != "/explicit/dir" {
 		t.Errorf("環境変数が優先されない: %q", got)
@@ -353,6 +359,7 @@ var _ = json.Marshal
 // output_dir 未指定でも --out を必ず渡し、起動要求時の作業ディレクトリ
 // 基準の絶対パスにすること (録音 pane の CWD に左右されない)。
 func TestCommandLineAlwaysPassesAbsoluteOutDir(t *testing.T) {
+	skipOnWindows(t)
 	// 設定ファイルを読ませない (HOME を空のディレクトリに)。
 	t.Setenv("HOME", t.TempDir())
 
@@ -370,6 +377,7 @@ func TestCommandLineAlwaysPassesAbsoluteOutDir(t *testing.T) {
 
 // 設定ファイルの相対 output.directory も要求側の CWD 基準で絶対化すること。
 func TestOutputDirFromConfigIsResolvedAgainstRequestDir(t *testing.T) {
+	skipOnWindows(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	cfgDir := filepath.Join(home, ".config", "sokki")
@@ -389,6 +397,7 @@ func TestOutputDirFromConfigIsResolvedAgainstRequestDir(t *testing.T) {
 
 // 引数で渡した output_dir が設定より優先されること。
 func TestOutputDirArgumentWins(t *testing.T) {
+	skipOnWindows(t)
 	home := t.TempDir()
 	t.Setenv("HOME", home)
 	cfgDir := filepath.Join(home, ".config", "sokki")
@@ -407,6 +416,7 @@ func TestOutputDirArgumentWins(t *testing.T) {
 
 // 絶対パスはそのまま使うこと。
 func TestOutputDirAbsoluteIsKept(t *testing.T) {
+	skipOnWindows(t)
 	t.Setenv("HOME", t.TempDir())
 	got := ResolveOutputDir(LaunchOptions{OutputDir: "/abs/out", WorkDir: "/req/dir"})
 	if got != "/abs/out" {
@@ -416,6 +426,7 @@ func TestOutputDirAbsoluteIsKept(t *testing.T) {
 
 // mux セッション識別子を録音プロセスへ渡すこと。
 func TestCommandLinePassesMuxSession(t *testing.T) {
+	skipOnWindows(t)
 	t.Setenv("HOME", t.TempDir())
 	l := NewPaneLauncher("/path/to/sokki", "/base")
 	got := l.commandLine("id1", LaunchOptions{WorkDir: "/w", MuxSession: "zellij:abc"})
@@ -524,5 +535,14 @@ esac`)
 	}
 	if rec.State != session.StateRecording {
 		t.Errorf("状態 = %s", rec.State)
+	}
+}
+
+// skipOnWindows は Zellij / tmux・panecom (sh スクリプトの代役)・Unix のパスを前提にする
+// launcher のテストを Windows で飛ばす (MCP 連携は Windows では対象外)。
+func skipOnWindows(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("MCP 連携 (Zellij / tmux と panecom) は Windows では対象外")
 	}
 }

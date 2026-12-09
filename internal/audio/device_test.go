@@ -1,12 +1,20 @@
 package audio
 
 import (
+	"os"
 	"os/exec"
+	"runtime"
 	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
 )
+
+// このファイルのテストは macOS (avfoundation) の挙動を確かめる。Windows (dshow) は platform_test.go。
+func TestMain(m *testing.M) {
+	goos = "darwin"
+	os.Exit(m.Run())
+}
 
 var sample = []Device{
 	{0, "vMic"},
@@ -225,6 +233,7 @@ var trickyNames = []string{
 // shell 用の引用は、実際にシェルへ渡しても元の名前のままであること。
 // (二重引用符を流用すると $HOME 展開やコマンド置換が起きる)
 func TestQuoteShellRoundTripsThroughShell(t *testing.T) {
+	skipWithoutPOSIXShell(t)
 	for _, name := range trickyNames {
 		t.Run(name, func(t *testing.T) {
 			quoted := quoteShell(name)
@@ -262,6 +271,7 @@ func TestQuoteYAMLRoundTripsThroughYAML(t *testing.T) {
 
 // 読み戻した名前で実際にデバイスを解決できること (往復の総仕上げ)。
 func TestQuotedNamesResolveBackToDevice(t *testing.T) {
+	skipWithoutPOSIXShell(t)
 	for i, name := range trickyNames {
 		devices := []Device{{i, name}}
 
@@ -364,5 +374,12 @@ func TestHintForPermissionUnchanged(t *testing.T) {
 	hint := hintFor("Operation not permitted")
 	if !strings.Contains(hint, "マイク") {
 		t.Errorf("権限の案内になっていない:\n%s", hint)
+	}
+}
+
+func skipWithoutPOSIXShell(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("POSIX sh で引用を確かめるため Unix だけ")
 	}
 }

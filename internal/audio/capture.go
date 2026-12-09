@@ -17,7 +17,7 @@ import (
 	"github.com/konono/sokki/internal/proc"
 )
 
-// Capture は ffmpeg(avfoundation) を外部プロセスとして起動し、
+// Capture は ffmpeg (macOS は avfoundation、Windows は dshow) を外部プロセスとして起動し、
 // 16 kHz モノラル s16le の PCM を読み出す。
 //
 // Conference Output は 48 kHz ステレオ (Channels 1&2) で、
@@ -60,8 +60,8 @@ func StartCapture(ctx context.Context, ffmpegBin string, dev Device, sampleRate 
 	args := []string{
 		"-hide_banner",
 		"-loglevel", "error",
-		"-f", "avfoundation",
-		"-i", fmt.Sprintf(":%d", dev.Index),
+		"-f", inputFormat(),
+		"-i", captureInput(dev),
 		"-ac", "1", // Channels 1&2 をモノラルに統合
 		"-ar", fmt.Sprintf("%d", sampleRate),
 		"-f", "s16le",
@@ -92,18 +92,51 @@ func StartCapture(ctx context.Context, ffmpegBin string, dev Device, sampleRate 
 // Read は samples 個のサンプルを読み出して返す。
 // 返り値の長さは常に n か、エラー時は 0。
 func (c *Capture) Read(n int) ([]int16, error) {
-	// avfoundation はプロセスが生きたまま PCM を返さなくなることがある。
+	// 入力デバイスは ffmpeg が生きたまま PCM を返さなくなることがある。
 	// パイプの read deadline で検出し、呼び出し側でキャプチャを再起動する。
 	if c.readTimeout > 0 {
 		pipe, ok := c.stdout.(*os.File)
 		if !ok {
 			return nil, fmt.Errorf("ffmpeg の stdout に読み取り期限を設定できません")
 		}
-		if err := pipe.SetReadDeadline(time.Now().Add(c.readTimeout)); err != nil {
+		switch err := pipe.SetReadDeadline(time.Now().Add(c.readTimeout)); {
+		case err == nil:
+			defer pipe.SetReadDeadline(time.Time{})
+		case errors.Is(err, os.ErrNoDeadline):
+			// Windows の匿名パイプは期限を設定できないので、時間切れを別に見張る。
+			return c.readWithWatchdog(n)
+		default:
 			return nil, fmt.Errorf("ffmpeg の stdout に読み取り期限を設定できません: %w", err)
 		}
-		defer pipe.SetReadDeadline(time.Time{})
 	}
+	return c.readSamples(n)
+}
+
+// readWithWatchdog は readTimeout 以内に読めなければ ffmpeg を止めて ErrStalled を返す
+// (呼び出し側はキャプチャを作り直す)。止めると書き手が閉じるので、残った読み取りも
+// EOF で終わる。Windows では読み取り中のパイプを閉じると待たされるため、先に ffmpeg を止める。
+func (c *Capture) readWithWatchdog(n int) ([]int16, error) {
+	type result struct {
+		pcm []int16
+		err error
+	}
+	done := make(chan result, 1)
+	go func() {
+		pcm, err := c.readSamples(n)
+		done <- result{pcm, err}
+	}()
+	timer := time.NewTimer(c.readTimeout)
+	defer timer.Stop()
+	select {
+	case r := <-done:
+		return r.pcm, r.err
+	case <-timer.C:
+		proc.Terminate(c.cmd)
+		return nil, fmt.Errorf("%w: %v 以上音声が届きません", ErrStalled, c.readTimeout)
+	}
+}
+
+func (c *Capture) readSamples(n int) ([]int16, error) {
 	raw := make([]byte, n*2)
 	if _, err := io.ReadFull(c.reader, raw); err != nil {
 		if errors.Is(err, os.ErrDeadlineExceeded) {
@@ -139,10 +172,9 @@ func hintFor(stderr string) string {
 	switch {
 	case strings.Contains(low, "permission"), strings.Contains(low, "not permitted"),
 		strings.Contains(low, "not authorized"), strings.Contains(low, "input/output error"):
-		return "対処: 実行元のターミナルアプリに「マイク」アクセス権限を与えてください\n" +
-			"      システム設定 → プライバシーとセキュリティ → マイク"
+		return micPermissionHint()
 	case strings.Contains(low, "device"), strings.Contains(low, "no such"):
-		return "対処: 仮想デバイス (Loopback / BlackHole 2ch など) が有効か確認し、\n" +
+		return "対処: 仮想デバイス (" + virtualDeviceExamples() + ") が有効か確認し、\n" +
 			"      `sokki list` で正確な名前を確認してください"
 	default:
 		return "対処: `sokki list` でデバイス一覧と正確な名前を確認してください"

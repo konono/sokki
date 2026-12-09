@@ -344,7 +344,7 @@ func TestResolveKeepsCLIOnlySettings(t *testing.T) {
 // 自動読込の標準パスは ~/.config/sokki/config.yaml の 1 つだけ。
 func TestDefaultConfigPathIsHomeConfig(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	setHome(t, home)
 	got, err := DefaultConfigPath()
 	if err != nil {
 		t.Fatal(err)
@@ -358,7 +358,7 @@ func TestDefaultConfigPathIsHomeConfig(t *testing.T) {
 // 標準パスは ~/.config/sokki/config.yaml のまま。
 func TestDefaultConfigPathIgnoresXDGConfigHome(t *testing.T) {
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	setHome(t, home)
 	t.Setenv("XDG_CONFIG_HOME", "/tmp/should-be-ignored")
 	got, err := DefaultConfigPath()
 	if err != nil {

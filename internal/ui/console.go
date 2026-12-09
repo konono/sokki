@@ -51,8 +51,9 @@ func (c *Console) Redirect(s Sink) {
 
 // New は標準出力向けの Console を返す。
 func New() *Console {
-	fi, err := os.Stdout.Stat()
-	tty := err == nil && (fi.Mode()&os.ModeCharDevice) != 0
+	// 文字デバイスかどうかでは /dev/null・NUL も端末に見えるので、端末としての問い合わせで判定する。
+	// Windows では ANSI エスケープ (色・画面分割) を解釈させる設定ができた場合だけ端末として扱う。
+	tty := IsTerminal(os.Stdout.Fd()) && enableVirtualTerminal(os.Stdout.Fd())
 	return &Console{
 		out:   os.Stdout,
 		tty:   tty,

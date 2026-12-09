@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 )
@@ -96,7 +97,7 @@ func (c Config) validatePythonWorker(w pythonWorker, checkFiles bool) error {
 		return nil
 	}
 	python, err := os.Stat(w.python)
-	if err != nil || python.IsDir() || python.Mode()&0111 == 0 {
+	if err != nil || python.IsDir() || !executable(python) {
 		return fmt.Errorf("%s Python を実行できません: %s", w.name, w.python)
 	}
 	model, err := os.Stat(w.model)
@@ -124,4 +125,10 @@ func (c Config) ResolveRecognitionModel() (string, error) {
 		return c.CohereModel, nil
 	}
 	return c.ResolveModel()
+}
+
+// executable は実行できるファイルかを返す。Windows のファイルには実行ビットが無い
+// (Go は常に 0666 か 0444 を返す) ので、存在すれば実行できるとみなす。
+func executable(fi os.FileInfo) bool {
+	return runtime.GOOS == "windows" || fi.Mode()&0o111 != 0
 }

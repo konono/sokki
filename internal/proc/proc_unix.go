@@ -1,3 +1,5 @@
+//go:build !windows
+
 // Package proc は子プロセスを端末のシグナルから隔離して起動する。
 //
 // 端末で Ctrl-C を押すと、TTY ドライバは SIGINT を
@@ -44,6 +46,15 @@ func Terminate(cmd *exec.Cmd) {
 		_ = cmd.Process.Kill()
 	}
 	_, _ = cmd.Process.Wait()
+}
+
+// KillGroup は子の process group 全体を SIGKILL で止める (子が残した孫も含む)。
+// 停止済みでもよい。
+func KillGroup(cmd *exec.Cmd) {
+	if cmd == nil || cmd.Process == nil {
+		return
+	}
+	_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
 }
 
 // InOwnGroup は子が親と別の process group に居るかを返す (検証用)。

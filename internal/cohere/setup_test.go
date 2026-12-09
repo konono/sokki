@@ -1,10 +1,12 @@
 package cohere
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 	"time"
 )
@@ -26,6 +28,9 @@ func writeReadyEnv(t *testing.T, e Env, m marker) {
 }
 
 func TestDefaultEnvUsesXDGDataHome(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("Windows は LOCALAPPDATA を使う (TestDefaultEnvUsesLocalAppData)")
+	}
 	dir := t.TempDir()
 	t.Setenv("XDG_DATA_HOME", dir)
 	e, err := DefaultEnv()
@@ -80,5 +85,34 @@ func TestCheck(t *testing.T) {
 				t.Fatalf("ErrNotReady のはず: %v", err)
 			}
 		})
+	}
+}
+
+func TestDefaultEnvUsesLocalAppData(t *testing.T) {
+	if runtime.GOOS != "windows" {
+		t.Skip("Windows だけ")
+	}
+	dir := t.TempDir()
+	t.Setenv("LOCALAPPDATA", dir)
+	e, err := DefaultEnv()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := filepath.Join(dir, "sokki", "cohere"); e.Dir != want {
+		t.Fatalf("Dir = %s, want %s", e.Dir, want)
+	}
+	if e.Python() != filepath.Join(e.Dir, "venv", "Scripts", "python.exe") || e.FFmpeg() != filepath.Join(e.Dir, "bin", "ffmpeg.exe") {
+		t.Fatalf("paths: %s %s", e.Python(), e.FFmpeg())
+	}
+}
+
+// CRLF で取り出したソースからビルドしても、準備済みの記録と一致する。
+func TestRequirementsHashIgnoresLineEndings(t *testing.T) {
+	want := requirementsHash()
+	old := requirements
+	t.Cleanup(func() { requirements = old })
+	requirements = bytes.ReplaceAll(bytes.ReplaceAll(old, []byte("\r\n"), []byte("\n")), []byte("\n"), []byte("\r\n"))
+	if got := requirementsHash(); got != want {
+		t.Fatalf("CRLF で指紋が変わった: %s != %s", got, want)
 	}
 }

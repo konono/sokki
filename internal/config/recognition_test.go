@@ -3,6 +3,7 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -21,6 +22,9 @@ func cohereConfig(t *testing.T) Config {
 	t.Helper()
 	dir := t.TempDir()
 	python := filepath.Join(dir, "python")
+	if runtime.GOOS == "windows" {
+		python += ".exe" // Windows では存在すれば実行できるとみなす
+	}
 	if err := os.WriteFile(python, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -60,13 +64,17 @@ func TestValidateRecognitionCohereRejects(t *testing.T) {
 		"missing python":    func(c *Config) { c.CoherePython = "" },
 		"missing model":     func(c *Config) { c.CohereModel = "" },
 		"relative model":    func(c *Config) { c.CohereModel = "models/cohere" },
-		"python not exec":   func(c *Config) { _ = os.Chmod(c.CoherePython, 0o644) },
+		"python missing":    func(c *Config) { _ = os.Remove(c.CoherePython) },
 		"no config.json":    func(c *Config) { _ = os.Remove(filepath.Join(c.CohereModel, "config.json")) },
 		"empty weights":     func(c *Config) { _ = os.WriteFile(filepath.Join(c.CohereModel, "model.safetensors"), nil, 0o644) },
 		"unsupported lang":  func(c *Config) { c.Language = "zh" },
 		"prompt":            func(c *Config) { c.InitialPrompt = "固有名詞" },
 		"server url":        func(c *Config) { c.ServerURL = "http://127.0.0.1:8080" },
 		"whisper model set": func(c *Config) { c.Model = "/x/ggml.bin" },
+	}
+	if runtime.GOOS != "windows" {
+		// Windows のファイルには実行ビットが無いので、存在すれば実行できるとみなす。
+		cases["python not exec"] = func(c *Config) { _ = os.Chmod(c.CoherePython, 0o644) }
 	}
 	for name, mutate := range cases {
 		c := cohereConfig(t)

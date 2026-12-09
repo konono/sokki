@@ -1,4 +1,4 @@
-// Package audio は avfoundation からの音声取り込みを担う。
+// Package audio は ffmpeg (macOS: avfoundation、Windows: dshow) での音声取り込みを担う。
 package audio
 
 import (
@@ -13,7 +13,7 @@ import (
 	"unicode"
 )
 
-// Device は avfoundation の音声入力デバイス。
+// Device は音声入力デバイス。Index は avfoundation の番号 (dshow では一覧の順番)。
 type Device struct {
 	Index int
 	Name  string
@@ -38,28 +38,26 @@ func normalizeName(s string) string {
 	return strings.TrimSpace(b.String())
 }
 
-// ListDevices は avfoundation の音声入力デバイス一覧を返す。
+// ListDevices は音声入力デバイスの一覧を返す。
 func ListDevices(ctx context.Context, ffmpegBin string) ([]Device, error) {
 	ctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, ffmpegBin,
-		"-hide_banner", "-f", "avfoundation", "-list_devices", "true", "-i", "")
+	cmd := exec.CommandContext(ctx, ffmpegBin, listDevicesArgs()...)
 	// -list_devices は一覧を stderr に出し、入力が無いので常に非 0 終了する。
 	out, _ := cmd.CombinedOutput()
 	if errors.Is(ctx.Err(), context.DeadlineExceeded) {
 		return nil, fmt.Errorf("ffmpeg のデバイス一覧取得がタイムアウトしました")
 	}
 	if len(out) == 0 {
-		return nil, fmt.Errorf(
-			"%s を実行できません\n対処: sokki setup を実行する (ffmpeg も用意します) か、brew install ffmpeg を実行してください", ffmpegBin)
+		return nil, fmt.Errorf("%s を実行できません\n%s", ffmpegBin, ffmpegInstallHint())
 	}
 
 	return parseDeviceList(string(out)), nil
 }
 
-// parseDeviceList は ffmpeg -list_devices の出力から音声デバイスを抜き出す。
-func parseDeviceList(out string) []Device {
+// parseAVFoundationList は avfoundation の一覧から音声デバイスを抜き出す。
+func parseAVFoundationList(out string) []Device {
 	var devices []Device
 	inAudio := false
 	for _, line := range strings.Split(out, "\n") {
@@ -106,7 +104,7 @@ func FormatDevices(devices []Device) string {
 	return strings.TrimRight(b.String(), "\n")
 }
 
-// ResolveDevice は名前から avfoundation の index を解決する。
+// ResolveDevice は名前からデバイスを解決する。
 // 完全一致 → 部分一致の順で探す。見つからない場合はシステム既定マイクへ
 // フォールバックせず、対処を含むエラーを返す (PLAN.md の要件)。
 func ResolveDevice(ctx context.Context, ffmpegBin, name string) (Device, error) {
@@ -115,10 +113,7 @@ func ResolveDevice(ctx context.Context, ffmpegBin, name string) (Device, error) 
 		return Device{}, err
 	}
 	if len(devices) == 0 {
-		return Device{}, fmt.Errorf(
-			"音声入力デバイスを 1 つも検出できませんでした\n" +
-				"対処: 実行元のターミナルアプリに「マイク」アクセス権限を与えてください\n" +
-				"      システム設定 → プライバシーとセキュリティ → マイク")
+		return Device{}, errors.New("音声入力デバイスを 1 つも検出できませんでした\n" + micPermissionHint())
 	}
 	return MatchDevice(devices, name)
 }
@@ -155,14 +150,14 @@ func MatchDevice(devices []Device, name string) (Device, error) {
 			"      - 設定ファイル: capture.device: \"<名前>\"\n"+
 			"      - コマンド:     --device \"<名前>\"\n"+
 			"      一覧と正確な名前は `sokki list` で確認できます\n"+
-			"      会議音声を取り込む仮想デバイス (Loopback / BlackHole 2ch など) が\n"+
+			"      会議音声を取り込む仮想デバイス ("+virtualDeviceExamples()+") が\n"+
 			"      作成・有効化されているかも確認してください\n"+
 			"      (システム既定のマイクへは自動で切り替えません)",
 		name, FormatDevices(devices))
 }
 
 // virtualDeviceHints は設定例に使う仮想デバイスの候補 (小文字で比較)。
-var virtualDeviceHints = []string{"conference output", "blackhole", "loopback"}
+var virtualDeviceHints = []string{"conference output", "blackhole", "loopback", "cable output", "stereo mix", "ステレオ ミキサー"}
 
 // SuggestDevice は設定例に使うデバイスを 1 つ選ぶ。
 // 会議音声の取り込みに使う仮想デバイスがあればそれを、無ければ先頭を返す。
@@ -183,9 +178,7 @@ func SuggestDevice(devices []Device) (Device, bool) {
 // FormatDeviceList は `sokki list` 用の、YAML へコピーしやすい一覧を返す。
 func FormatDeviceList(devices []Device) string {
 	if len(devices) == 0 {
-		return "音声入力デバイスが見つかりませんでした。\n\n" +
-			"対処: 実行元のターミナルアプリに「マイク」アクセス権限を与えてください\n" +
-			"      システム設定 → プライバシーとセキュリティ → マイク"
+		return "音声入力デバイスが見つかりませんでした。\n\n" + micPermissionHint()
 	}
 
 	var b strings.Builder
@@ -231,7 +224,12 @@ func quoteYAML(name string) string {
 // YAML 用の二重引用符を流用すると、`BlackHole $HOME` のような名前で
 // 変数展開が起き、バッククォートや $() ではコマンド置換まで起きる。
 // シェルでは単一引用符で囲み、名前中の ' だけを '\” で閉じ直す。
+//
+// Windows (PowerShell) も単一引用符で囲むが、中の単一引用符は 2 つ重ねて書く。
 func quoteShell(name string) string {
 	out := cleanDeviceName(name)
+	if goos == "windows" {
+		return `'` + strings.ReplaceAll(out, `'`, `''`) + `'`
+	}
 	return `'` + strings.ReplaceAll(out, `'`, `'\''`) + `'`
 }

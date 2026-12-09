@@ -3,9 +3,11 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"sync"
 	"time"
@@ -38,6 +40,9 @@ func buildSokki(t *testing.T) string {
 			return
 		}
 		bin := filepath.Join(dir, "sokki")
+		if runtime.GOOS == "windows" {
+			bin += ".exe"
+		}
 		buildOut, buildErr = exec.Command("go", "build", "-o", bin, ".").CombinedOutput()
 		if buildErr == nil {
 			builtBin = bin
@@ -54,7 +59,7 @@ func buildSokki(t *testing.T) string {
 func runSokki(t *testing.T, bin, home string, args ...string) (string, int) {
 	t.Helper()
 	cmd := exec.Command(bin, args...)
-	cmd.Env = append(os.Environ(), "HOME="+home)
+	cmd.Env = append(os.Environ(), homeEnv(home)...)
 	out, err := cmd.CombinedOutput()
 	code := 0
 	if ee, ok := err.(*exec.ExitError); ok {
@@ -83,15 +88,28 @@ func homeWithBrokenConfig(t *testing.T) string {
 // fakeFFmpeg はデバイス一覧だけを返す。実機の ffmpeg や音声デバイスに依存しない。
 func fakeFFmpeg(t *testing.T) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "ffmpeg")
-	script := `#!/bin/sh
-printf '%s\n' 'AVFoundation audio devices:' '[0] Conference Output' '[1] BlackHole 2ch' >&2
-exit 1
-`
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+	// テストのバイナリ自身を ffmpeg の代役にする (TestMain が SOKKI_FAKE_FFMPEG を見て
+	// デバイス一覧を出す)。sh スクリプトと違い Windows でも動く。
+	self, err := os.Executable()
+	if err != nil {
 		t.Fatal(err)
 	}
-	return path
+	t.Setenv("SOKKI_FAKE_FFMPEG", "1")
+	return self
+}
+
+// runFakeFFmpeg は ffmpeg -list_devices と同じ形の一覧を stderr に出して失敗する
+// (本物も入力が無いので非 0 で終わる)。
+func runFakeFFmpeg() {
+	if runtime.GOOS == "windows" {
+		fmt.Fprintln(os.Stderr, `[dshow @ 0000] "Conference Output" (audio)`)
+		fmt.Fprintln(os.Stderr, `[dshow @ 0000] "BlackHole 2ch" (audio)`)
+	} else {
+		fmt.Fprintln(os.Stderr, "AVFoundation audio devices:")
+		fmt.Fprintln(os.Stderr, "[0] Conference Output")
+		fmt.Fprintln(os.Stderr, "[1] BlackHole 2ch")
+	}
+	os.Exit(1)
 }
 
 func TestVersionBeforeConfigAndCapture(t *testing.T) {
@@ -232,6 +250,9 @@ func TestUsageMentionsListSubcommand(t *testing.T) {
 
 // TestMain は共有ビルド成果物を後片付けする。
 func TestMain(m *testing.M) {
+	if os.Getenv("SOKKI_FAKE_FFMPEG") == "1" {
+		runFakeFFmpeg()
+	}
 	code := m.Run()
 	if builtBin != "" {
 		_ = os.RemoveAll(filepath.Dir(builtBin))
@@ -245,7 +266,7 @@ func TestMain(m *testing.M) {
 func runSokkiStdin(t *testing.T, bin, home, stdin string, args ...string) (string, int) {
 	t.Helper()
 	cmd := exec.Command(bin, args...)
-	cmd.Env = append(os.Environ(), "HOME="+home)
+	cmd.Env = append(os.Environ(), homeEnv(home)...)
 	cmd.Stdin = strings.NewReader(stdin)
 	out, err := cmd.CombinedOutput()
 	code := 0
@@ -293,7 +314,7 @@ func TestMCPStartRefusesWithoutPanecom(t *testing.T) {
 		}
 		env = append(env, e)
 	}
-	cmd.Env = append(env, "HOME="+t.TempDir(), "SOKKI_DISABLE_PARENT_MUX=1")
+	cmd.Env = append(append(env, homeEnv(t.TempDir())...), "SOKKI_DISABLE_PARENT_MUX=1")
 	cmd.Stdin = strings.NewReader(in)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
@@ -506,13 +527,14 @@ func TestManualConfigErrorDoesNotRecord(t *testing.T) {
 // 起動前に失敗した場合、記録に mux セッションも残ること
 // (AI が所属を確認できるように)。
 func TestFailedRecordKeepsMuxSession(t *testing.T) {
+	skipWithoutMux(t)
 	bin := buildSokki(t)
 	home := t.TempDir()
 	const id = "review-mux-on-failure"
 
 	cmd := exec.Command(bin, "--pane-role", "sokki", "--session-id", id,
 		"--model", filepath.Join(t.TempDir(), "none.bin"))
-	cmd.Env = append(os.Environ(), "HOME="+home, "ZELLIJ_SESSION_NAME=itest-mux", "TMUX=")
+	cmd.Env = append(append(os.Environ(), homeEnv(home)...), "ZELLIJ_SESSION_NAME=itest-mux", "TMUX=")
 	_ = cmd.Run()
 
 	rec := readSessionRecord(t, home, id)
@@ -549,11 +571,12 @@ esac`
 // 実 sokki がモデル不在で終了した場合、start_or_attach が原因を返すこと。
 // 音声デバイスは開かない (モデル解決で失敗する)。
 func TestLauncherSurfacesRealCLIFailure(t *testing.T) {
+	skipWithoutMux(t)
 	bin := buildSokki(t)
 	home := t.TempDir()
 
 	// launcher 側 (テストプロセス) も同じ HOME を見るようにする。
-	t.Setenv("HOME", home)
+	setHome(t, home)
 	t.Setenv("ZELLIJ_SESSION_NAME", "itest-mux")
 	t.Setenv("ZELLIJ_PANE_ID", "9")
 	t.Setenv("TMUX", "")
@@ -606,7 +629,7 @@ func TestFirstRunWithoutTerminalDoesNotSetUp(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, bin, "--auto-summary=false")
-	cmd.Env = append(os.Environ(), "HOME="+home, "XDG_DATA_HOME=")
+	cmd.Env = append(append(os.Environ(), homeEnv(home)...), "XDG_DATA_HOME=")
 	cmd.Stdin = devnull
 	cmd.Stderr = devnullW
 	if err := cmd.Run(); err == nil {
@@ -614,13 +637,15 @@ func TestFirstRunWithoutTerminalDoesNotSetUp(t *testing.T) {
 	} else if ctx.Err() != nil {
 		t.Fatal("終了しなかった (準備を始めた可能性)")
 	}
-	if _, err := os.Stat(filepath.Join(home, ".local", "share", "sokki", "cohere", "venv")); err == nil {
-		t.Fatal("確認なしに Python 環境を作り始めた")
+	for _, dir := range []string{filepath.Join(home, ".local", "share"), filepath.Join(home, "AppData", "Local")} {
+		if _, err := os.Stat(filepath.Join(dir, "sokki", "cohere", "venv")); err == nil {
+			t.Fatal("確認なしに Python 環境を作り始めた")
+		}
 	}
 
 	// stderr を受け取れば、案内の内容も確かめられる。
 	cmd = exec.CommandContext(ctx, bin, "--auto-summary=false")
-	cmd.Env = append(os.Environ(), "HOME="+home, "XDG_DATA_HOME=")
+	cmd.Env = append(append(os.Environ(), homeEnv(home)...), "XDG_DATA_HOME=")
 	cmd.Stdin = devnull
 	out, _ := cmd.CombinedOutput()
 	if !strings.Contains(string(out), "sokki setup") {
@@ -638,7 +663,7 @@ func TestWhisperModelFlagExplainsBackendBeforeSetup(t *testing.T) {
 		t.Fatal(err)
 	}
 	cmd := exec.Command(bin, "--model", model, "--auto-summary=false")
-	cmd.Env = append(os.Environ(), "HOME="+home, "XDG_DATA_HOME=")
+	cmd.Env = append(append(os.Environ(), homeEnv(home)...), "XDG_DATA_HOME=")
 	out, err := cmd.CombinedOutput()
 	if err == nil {
 		t.Fatalf("Cohere に --model を渡して成功した:\n%s", out)
@@ -657,5 +682,30 @@ func TestIsTerminalRejectsDevNull(t *testing.T) {
 	defer f.Close()
 	if isTerminal(f) {
 		t.Fatal("/dev/null を端末とみなした")
+	}
+}
+
+// homeEnv は子プロセスのホーム (macOS: HOME、Windows: USERPROFILE / LOCALAPPDATA) を
+// home に向ける環境変数。XDG_DATA_HOME は空にして既定の場所を使わせる。
+func homeEnv(home string) []string {
+	return []string{"HOME=" + home, "USERPROFILE=" + home,
+		"LOCALAPPDATA=" + filepath.Join(home, "AppData", "Local"), "XDG_DATA_HOME="}
+}
+
+// setHome はテストプロセス自身のホームを home に向ける。
+func setHome(t *testing.T, home string) {
+	t.Helper()
+	for _, kv := range homeEnv(home) {
+		k, v, _ := strings.Cut(kv, "=")
+		t.Setenv(k, v)
+	}
+}
+
+// skipWithoutMux は Zellij / tmux と panecom (シェルスクリプトの代役) を前提にするテストを
+// Windows で飛ばす (MCP 連携は Windows では対象外)。
+func skipWithoutMux(t *testing.T) {
+	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("Zellij / tmux と panecom を使う MCP 連携は Windows では対象外")
 	}
 }

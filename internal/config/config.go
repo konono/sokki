@@ -19,11 +19,21 @@ const (
 	// FrameSamples は VAD が扱う 1 フレームのサンプル数 (20ms = 320)。
 	FrameSamples = SampleRate * FrameMillis / 1000
 
-	// DefaultDevice は PLAN.md で指定された Loopback の仮想デバイス。
-	DefaultDevice = "Conference Output"
 	// DefaultAutoSummary は CLI と MCP に共通の自動要約の既定値。
 	DefaultAutoSummary = true
 )
+
+// DefaultDevice は会議音声を取り込む仮想デバイスの既定名。
+// macOS: Loopback の "Conference Output"。
+// Windows: VB-CABLE の "CABLE Output (VB-Audio Virtual Cable)" に部分一致する "CABLE Output"。
+var DefaultDevice = defaultDevice(runtime.GOOS)
+
+func defaultDevice(goos string) string {
+	if goos == "windows" {
+		return "CABLE Output"
+	}
+	return "Conference Output"
+}
 
 // Config は 1 回の実行を決める設定一式。
 type Config struct {
