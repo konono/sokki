@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"math"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -24,6 +25,7 @@ const evalUsage = `sokki eval - 正解付き音声で認識 backend を採点す
 使い方:
   sokki eval run --fleurs DIR [--split test] [backend の指定] [--out FILE.jsonl]
   sokki eval run --manifest FILE.tsv [backend の指定] [--out FILE.jsonl]
+  sokki eval run --fleurs DIR --long 5 [--final-strategy hybrid|whole] [backend の指定] [--out FILE.jsonl]
   sokki eval score --fleurs DIR|--manifest FILE.tsv --hyp HYP.jsonl --out FILE.jsonl
   sokki eval report [--partial] A.jsonl [B.jsonl ...]
 
@@ -33,6 +35,10 @@ report は run の結果を集計し、2 つ以上なら 1 つ目を基準に対
 (95% ブートストラップ区間) を表示します。発話集合が一致しない結果どうしは
 --partial を付けない限り比較しません。--out は全発話を処理できたときだけ作られます
 (途中で止まると <out>.partial が残ります)。
+
+--long N は N 発話ずつ短い間・長い間を挟んでつないだ音声を作り、録音時と同じ
+区間検出・確定処理 (--final-strategy)・整形・重複抑制を通して採点します。
+区間の切り方や確定処理、後処理の効果を比べるときに使います。
 
 score は sokki 外のツール (Python 製モデル等) が出した認識結果
 ({"id","hyp","audio_sec","proc_sec","error"} の JSONL) を run と同じ規則で採点し、
@@ -64,7 +70,11 @@ func runEval(args []string) int {
 func runEvalRun(args []string) int {
 	cfg := config.Default()
 	var fleurs, split, manifest, out, label string
-	var limit int
+	var limit, long int
+	var seed uint64
+	var rawLevel bool
+	var bgNoise string
+	var bgLevel float64
 	fs := flag.NewFlagSet("sokki eval run", flag.ContinueOnError)
 	fs.StringVar(&fleurs, "fleurs", "", "FLEURS の言語ディレクトリ (<split>.tsv と <split>/ を含む)")
 	fs.StringVar(&split, "split", "test", "FLEURS の split")
@@ -72,6 +82,19 @@ func runEvalRun(args []string) int {
 	fs.StringVar(&out, "out", "", "発話ごとの結果を書く JSONL (既存ファイルは上書きしない)")
 	fs.StringVar(&label, "label", "", "表示名 (既定: backend 名)")
 	fs.IntVar(&limit, "limit", 0, "先頭 N 発話だけ評価する (0 で全件)")
+	fs.IntVar(&long, "long", 0, "N 発話ずつ間を空けてつなぎ、録音時と同じ経路 (区間検出・確定処理・重複抑制) で評価する (0 で発話ごと)")
+	fs.Uint64Var(&seed, "seed", 1, "--long の間の長さと雑音を決める乱数の種")
+	fs.BoolVar(&rawLevel, "raw-level", false, "--long で発話の音量をそろえず、元の音量のままつなぐ (小さい声の取りこぼしを測る)")
+	fs.StringVar(&bgNoise, "bg-noise", "", "--long の音声全体に重ねる背景雑音の音声ファイル (繰り返して使う)")
+	fs.Float64Var(&bgLevel, "bg-level", -50, "--bg-noise の実効値 (dBFS)")
+	fs.Float64Var(&cfg.VADAbsThreshold, "vad-threshold", cfg.VADAbsThreshold, "--long での発話判定の下限しきい値 (0-1)")
+	fs.Float64Var(&cfg.VADReleaseRatio, "vad-release", cfg.VADReleaseRatio, "--long での発話中の無音判定 (区間の声の大きさに対する比、0 で無効)")
+	fs.DurationVar(&cfg.VADMinVoiced, "vad-min-voiced", cfg.VADMinVoiced, "--long で確定に必要な有声音の長さ (0 で無効)")
+	fs.Float64Var(&cfg.VADInitialFloor, "vad-initial-floor", cfg.VADInitialFloor, "--long での雑音床の初期値 (0 なら --vad-threshold)")
+	fs.BoolVar(&cfg.VADVoicedOnset, "vad-voiced-onset", cfg.VADVoicedOnset, "--long で周期を持つ音を雑音床によらず発話とみなす")
+	fs.DurationVar(&cfg.MaxSegment, "max-segment", cfg.MaxSegment, "--long での 1 発話区間の最大長")
+	fs.DurationVar(&cfg.SplitSearch, "split-search", cfg.SplitSearch, "--long で最大長の手前この幅から最も静かな位置を探して区切る (0 で最大長ちょうど)")
+	fs.StringVar(&cfg.FinalStrategy, "final-strategy", cfg.FinalStrategy, "--long での確定処理: hybrid / whole")
 	fs.StringVar(&cfg.Backend, "backend", cfg.Backend, "認識 backend: whisper / qwen / cohere")
 	fs.StringVar(&cfg.Model, "model", "", "whisper の ggml モデル")
 	fs.StringVar(&cfg.ServerBin, "server-bin", cfg.ServerBin, "whisper-server の実行ファイル")
@@ -96,14 +119,14 @@ func runEvalRun(args []string) int {
 		fmt.Fprintf(os.Stderr, "エラー: 余分な引数があります: %s\n", strings.Join(fs.Args(), " "))
 		return 1
 	}
-	if err := evalRun(fleurs, split, manifest, out, label, limit, cfg); err != nil {
+	if err := evalRun(fleurs, split, manifest, out, label, limit, long, seed, rawLevel, bgNoise, bgLevel, cfg); err != nil {
 		fmt.Fprintf(os.Stderr, "エラー: %v\n", err)
 		return 1
 	}
 	return 0
 }
 
-func evalRun(fleurs, split, manifest, out, label string, limit int, cfg config.Config) error {
+func evalRun(fleurs, split, manifest, out, label string, limit, long int, seed uint64, rawLevel bool, bgNoise string, bgLevel float64, cfg config.Config) error {
 	if (fleurs == "") == (manifest == "") {
 		return fmt.Errorf("--fleurs と --manifest のどちらか一方を指定してください")
 	}
@@ -130,8 +153,32 @@ func evalRun(fleurs, split, manifest, out, label string, limit int, cfg config.C
 	if err != nil {
 		return err
 	}
+	if long < 0 {
+		return fmt.Errorf("--long は 0 以上にしてください: %d", long)
+	}
+	var groups []eval.Group
+	if (rawLevel || bgNoise != "") && long == 0 {
+		return fmt.Errorf("--raw-level と --bg-noise は --long と一緒に指定してください")
+	}
+	if bgLevel > 0 {
+		return fmt.Errorf("--bg-level は 0 dBFS 以下にしてください: %g", bgLevel)
+	}
+	if long > 0 {
+		if groups, err = eval.BuildGroups(items, long, seed); err != nil {
+			return err
+		}
+	}
 	if label == "" {
 		label = cfg.Backend
+		if long > 0 {
+			label = fmt.Sprintf("%s-long%d-%s", cfg.Backend, long, cfg.FinalStrategy)
+			if rawLevel {
+				label += "-raw"
+			}
+			if bgNoise != "" {
+				label += fmt.Sprintf("-bg%g", bgLevel)
+			}
+		}
 	}
 
 	if _, err := exec.LookPath(cfg.FFmpegBin); err != nil {
@@ -166,14 +213,36 @@ func evalRun(fleurs, split, manifest, out, label string, limit int, cfg config.C
 	}
 	defer client.Close()
 
-	sum, runErr := eval.Run(ctx, client, items, eval.Options{
-		Backend: label, FFmpegBin: cfg.FFmpegBin, Out: sink, Progress: os.Stderr,
-	})
+	opt := eval.Options{Backend: label, FFmpegBin: cfg.FFmpegBin, Out: sink, Progress: os.Stderr, RawLevel: rawLevel}
+	if bgNoise != "" {
+		bg, err := eval.DecodeAudio(ctx, cfg.FFmpegBin, bgNoise)
+		if err != nil {
+			return fmt.Errorf("背景雑音を読めません: %w", err)
+		}
+		opt.Background = bg
+		opt.BackgroundRMS = math.Pow(10, bgLevel/20)
+		opt.BackgroundTag = eval.BackgroundTag(strings.TrimSuffix(filepath.Base(bgNoise), filepath.Ext(bgNoise)), bg, bgLevel)
+	}
+	want := len(items)
+	var sum eval.Summary
+	var runErr error
+	if long > 0 {
+		want = len(groups)
+		sum, runErr = eval.RunLong(ctx, func(ctx context.Context, pcm []int16) (eval.LongResult, error) {
+			res, err := app.TranscribeOffline(ctx, cfg, client, pcm)
+			for _, w := range res.Warnings {
+				fmt.Fprintf(os.Stderr, "\n警告: %s\n", w)
+			}
+			return eval.LongResult{Text: strings.Join(res.Lines, " "), Segments: res.Segments, Warnings: res.Warnings}, err
+		}, groups, seed, opt)
+	} else {
+		sum, runErr = eval.Run(ctx, client, items, opt)
+	}
 	fmt.Print(eval.FormatSummaries([]eval.Summary{sum}))
 	if out == "" {
 		return runErr
 	}
-	if runErr == nil && sum.N == len(items) {
+	if runErr == nil && sum.N == want {
 		if err := partial.Close(); err != nil {
 			return err
 		}
@@ -184,7 +253,7 @@ func evalRun(fleurs, split, manifest, out, label string, limit int, cfg config.C
 		return nil
 	}
 	fmt.Fprintf(os.Stderr, "途中で停止したため、結果は %s.partial に残しました (%d/%d 発話)。report の比較には使えません\n",
-		out, sum.N, len(items))
+		out, sum.N, want)
 	if runErr == nil {
 		runErr = fmt.Errorf("全発話を処理できませんでした")
 	}

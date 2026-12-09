@@ -25,16 +25,18 @@ type Transcriber interface {
 
 // Result は 1 発話の採点結果。JSONL の 1 行になる。
 type Result struct {
-	ID         string  `json:"id"`
-	Reference  string  `json:"ref"`
-	Hypothesis string  `json:"hyp"`
-	RefNorm    string  `json:"ref_norm"`
-	HypNorm    string  `json:"hyp_norm"`
-	RefChars   int     `json:"ref_chars"`
-	Edits      Edits   `json:"edits"`
-	AudioSec   float64 `json:"audio_sec"`
-	ProcSec    float64 `json:"proc_sec"`
-	Error      string  `json:"error,omitempty"`
+	ID         string   `json:"id"`
+	Reference  string   `json:"ref"`
+	Hypothesis string   `json:"hyp"`
+	RefNorm    string   `json:"ref_norm"`
+	HypNorm    string   `json:"hyp_norm"`
+	RefChars   int      `json:"ref_chars"`
+	Edits      Edits    `json:"edits"`
+	AudioSec   float64  `json:"audio_sec"`
+	ProcSec    float64  `json:"proc_sec"`
+	Segments   int      `json:"segments,omitempty"` // 長い音声で区間検出が出した区間数
+	Warnings   []string `json:"warnings,omitempty"` // 長い音声で一部の区間の推論が失敗した等
+	Error      string   `json:"error,omitempty"`
 }
 
 // Options は Run の設定。
@@ -43,6 +45,16 @@ type Options struct {
 	FFmpegBin string
 	Out       io.Writer // 発話ごとの JSONL (nil なら書かない)
 	Progress  io.Writer // 進捗表示 (nil なら表示しない)
+	// RawLevel は --long で発話の音量をそろえず、録音時の音量のまま
+	// つなぐ。小さい声を区間検出が拾えるかを測るために使う。
+	RawLevel bool
+	// Background は --long の音声全体に重ねる背景雑音 (16 kHz mono)。
+	// 会議室の空調やキーボードなど、マイク収録時の雑音を模す。nil なら重ねない。
+	Background []int16
+	// BackgroundRMS は背景雑音の実効値 (0..1)。
+	BackgroundRMS float64
+	// BackgroundTag は背景雑音の条件名。条件が違う結果を対にしないよう ID に付ける。
+	BackgroundTag string
 }
 
 // Run は items を順に認識して採点する。
@@ -51,18 +63,41 @@ type Options struct {
 // 採点に含める (失敗を除外すると、落ちやすい backend ほど有利になるため)。
 // 中断 (ctx の取消) と出力の書込失敗だけはエラーで止まる。
 func Run(ctx context.Context, t Transcriber, items []Item, opt Options) (Summary, error) {
+	units := make([]unit, len(items))
+	for i, it := range items {
+		units[i] = unit{ID: it.ID, Reference: it.Reference, Load: func(ctx context.Context) ([]int16, error) {
+			return DecodeAudio(ctx, opt.FFmpegBin, it.AudioPath)
+		}}
+	}
+	return runUnits(ctx, units, func(ctx context.Context, pcm []int16) (LongResult, error) {
+		text, err := t.Transcribe(ctx, pcm, SampleRate)
+		return LongResult{Text: text}, err
+	}, opt)
+}
+
+// unit は採点の 1 単位 (発話、または発話をつないだ長い音声)。
+type unit struct {
+	ID        string
+	Reference string
+	Load      func(ctx context.Context) ([]int16, error)
+}
+
+// recognizeFunc は PCM を認識する。
+type recognizeFunc func(ctx context.Context, pcm []int16) (LongResult, error)
+
+func runUnits(ctx context.Context, units []unit, recognize recognizeFunc, opt Options) (Summary, error) {
 	var results []Result
 	enc := json.NewEncoder(io.Discard)
 	if opt.Out != nil {
 		enc = json.NewEncoder(opt.Out)
 	}
-	for i, it := range items {
+	for i, u := range units {
 		if err := ctx.Err(); err != nil {
 			return Summarize(opt.Backend, results), err
 		}
-		r := Result{ID: it.ID, Reference: it.Reference}
+		r := Result{ID: u.ID, Reference: u.Reference}
 		var hyp string
-		pcm, err := DecodeAudio(ctx, opt.FFmpegBin, it.AudioPath)
+		pcm, err := u.Load(ctx)
 		if err != nil {
 			if ctx.Err() != nil {
 				return Summarize(opt.Backend, results), ctx.Err()
@@ -73,8 +108,10 @@ func Run(ctx context.Context, t Transcriber, items []Item, opt Options) (Summary
 		} else {
 			r.AudioSec = float64(len(pcm)) / SampleRate
 			start := time.Now()
-			hyp, err = t.Transcribe(ctx, pcm, SampleRate)
+			var got LongResult
+			got, err = recognize(ctx, pcm)
 			r.ProcSec = time.Since(start).Seconds()
+			hyp, r.Segments, r.Warnings = got.Text, got.Segments, got.Warnings
 			if err != nil {
 				if ctx.Err() != nil {
 					return Summarize(opt.Backend, results), ctx.Err()
@@ -89,7 +126,7 @@ func Run(ctx context.Context, t Transcriber, items []Item, opt Options) (Summary
 			return Summarize(opt.Backend, results), err
 		}
 		if opt.Progress != nil {
-			fmt.Fprintf(opt.Progress, "\r[%d/%d] %s", i+1, len(items), opt.Backend)
+			fmt.Fprintf(opt.Progress, "\r[%d/%d] %s", i+1, len(units), opt.Backend)
 		}
 	}
 	if opt.Progress != nil {

@@ -105,7 +105,12 @@ func main() {
 	fs.DurationVar(&cfg.InterimInterval, "interim-interval", cfg.InterimInterval,
 		"暫定表示を更新する間隔")
 	fs.DurationVar(&cfg.MaxSegment, "max-segment", cfg.MaxSegment, "1 発話区間の最大長")
+	fs.DurationVar(&cfg.SplitSearch, "split-search", cfg.SplitSearch, "最大長で区切るとき、手前のこの幅で最も静かな位置を探す (0 で最大長ちょうど)")
 	fs.Float64Var(&cfg.VADAbsThreshold, "vad-threshold", cfg.VADAbsThreshold, "発話判定の下限しきい値 (0-1)")
+	fs.Float64Var(&cfg.VADReleaseRatio, "vad-release", cfg.VADReleaseRatio, "発話中、区間の声の大きさのこの比より小さい音を無音とみなす (0 で無効)")
+	fs.DurationVar(&cfg.VADMinVoiced, "vad-min-voiced", cfg.VADMinVoiced, "区間の確定に必要な有声音 (母音など) の長さ (0 で無効)")
+	fs.Float64Var(&cfg.VADInitialFloor, "vad-initial-floor", cfg.VADInitialFloor, "雑音床の初期値 (0 で --vad-threshold と同じ)")
+	fs.BoolVar(&cfg.VADVoicedOnset, "vad-voiced-onset", cfg.VADVoicedOnset, "母音など周期を持つ音は雑音床によらず発話とみなす (--vad-min-voiced が必要)")
 
 	fs.Usage = func() {
 		fmt.Fprintf(os.Stderr, `sokki - 会議音声のローカル文字起こし

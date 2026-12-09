@@ -51,6 +51,9 @@ func Run(ctx context.Context, cfg config.Config, con *ui.Console) error {
 	if err := cfg.ValidateTranslation(); err != nil {
 		return fail(err)
 	}
+	if _, err := transcript.NewReplacer(cfg.Replacements); err != nil {
+		return fail(err)
+	}
 	if cfg.Backend == config.BackendWhisper {
 		if err := whisper.ValidateLocalURL(cfg.ServerURL); err != nil {
 			return fail(err)
@@ -199,19 +202,7 @@ func Run(ctx context.Context, cfg config.Config, con *ui.Console) error {
 		go worker.Run(workerCtx)
 	}
 
-	seg := vad.New(vad.Options{
-		SampleRate:      config.SampleRate,
-		FrameSamples:    config.FrameSamples,
-		SilenceHangover: cfg.SilenceHangover,
-		MinSpeech:       cfg.MinSpeech,
-		MaxSegment:      cfg.MaxSegment,
-		Preroll:         cfg.Preroll,
-		FloorRatio:      cfg.VADFloorRatio,
-		AbsThreshold:    cfg.VADAbsThreshold,
-		ShowInterim:     cfg.ShowInterim,
-		InterimAfter:    cfg.InterimAfter,
-		InterimInterval: cfg.InterimInterval,
-	})
+	seg := segmenterFor(cfg)
 
 	// 推論は 1 本のワーカーで直列化する。確定を優先し、
 	// 滞留中は暫定結果を捨てて取り込みを止めないようにする。
@@ -459,6 +450,8 @@ func transcribeLoopTranslated(ctx context.Context, cfg config.Config, client tra
 	if len(traceDirs) > 0 {
 		traceDir = traceDirs[0]
 	}
+	// 置換辞書は設定読込時と Run の開始時に検証済み。
+	rep, _ := transcript.NewReplacer(cfg.Replacements)
 	for ev := range events {
 		if ctx.Err() != nil {
 			continue
@@ -471,7 +464,7 @@ func transcribeLoopTranslated(ctx context.Context, cfg config.Config, client tra
 		if ev.Kind == vad.Interim && len(events) > 0 {
 			continue
 		}
-		handleEventTranslated(ctx, client, writer, con, lv, ev, traceDir, cfg.FinalStrategy, translator)
+		handleEventTranslated(ctx, client, writer, con, lv, ev, traceDir, cfg.FinalStrategy, translator, rep)
 	}
 }
 
@@ -492,11 +485,12 @@ func handleEventWithTrace(ctx context.Context, client transcriber, writer *trans
 
 func handleEventWithStrategy(ctx context.Context, client transcriber, writer *transcript.Writer,
 	con *view, lv *live, ev vad.Event, traceDir, finalStrategy string) {
-	handleEventTranslated(ctx, client, writer, con, lv, ev, traceDir, finalStrategy, nil)
+	handleEventTranslated(ctx, client, writer, con, lv, ev, traceDir, finalStrategy, nil, nil)
 }
 
 func handleEventTranslated(ctx context.Context, client transcriber, writer *transcript.Writer,
-	con *view, lv *live, ev vad.Event, traceDir, finalStrategy string, translator *translation.Worker) {
+	con *view, lv *live, ev vad.Event, traceDir, finalStrategy string, translator *translation.Worker,
+	rep *transcript.Replacer) {
 	if ev.Kind != vad.Interim {
 		defer clearInterim(con, lv)
 	}
@@ -540,7 +534,8 @@ func handleEventTranslated(ctx context.Context, client transcriber, writer *tran
 			return
 		}
 	}
-	text = transcript.Clean(text)
+	// 置換は整形の後、雑音判定・重複抑制の前に当てる (置換後の表記で重複を判定するため)。
+	text = rep.Apply(transcript.Clean(text))
 	if text == "" || transcript.IsNoise(text) {
 		clearInterim(con, lv)
 		return

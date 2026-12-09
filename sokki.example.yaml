@@ -52,6 +52,15 @@ transcription:
   # cohere_python: "/Users/you/.venvs/sokki-cohere/bin/python"
   # cohere_model: "/Users/you/models/cohere-transcribe-2.0"
 
+  # 置換辞書: 毎回同じように誤認識される語 (社名・製品名・人名など) を直す。
+  # 書いたとおりに一致した部分だけを置き換える。to: "" で削除。長い from を優先。
+  # profile で書くと元の辞書を丸ごと置き換える (replacements: [] で無効化)。
+  # replacements:
+  #   - from: "クバネティス"
+  #     to: "Kubernetes"
+  #   - from: "オープンシフト"
+  #     to: "OpenShift"
+
   # 認識する言語。空欄にはできません (使わないなら行ごと削除)。
   #   ja    日本語のみ (既定・日本語会議で最も安定)
   #   en    英語のみ

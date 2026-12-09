@@ -8,6 +8,8 @@ import (
 	"runtime"
 	"strings"
 	"time"
+
+	"github.com/konono/sokki/internal/transcript"
 )
 
 const (
@@ -34,9 +36,14 @@ type Config struct {
 	SilenceHangover time.Duration
 	MinSpeech       time.Duration
 	MaxSegment      time.Duration
+	SplitSearch     time.Duration // MaxSegment の手前この幅で最も静かな位置を探して区切る (0 でちょうど)
 	Preroll         time.Duration
 	VADFloorRatio   float64
 	VADAbsThreshold float64
+	VADReleaseRatio float64       // 発話中の無音判定を区間の声の大きさ比で行う (0 で無効)
+	VADMinVoiced    time.Duration // 確定に必要な有声音の長さ (0 で無効)
+	VADInitialFloor float64       // 雑音床の初期値 (0 なら VADAbsThreshold)
+	VADVoicedOnset  bool          // 周期を持つ音は雑音床によらず発話とみなす
 
 	// 暫定表示
 	ShowInterim     bool
@@ -50,6 +57,8 @@ type Config struct {
 	QwenModel     string // ローカルの Qwen3-ASR モデルディレクトリ
 	CoherePython  string // Cohere 専用の隔離 Python 実行ファイル
 	CohereModel   string // ローカルの Cohere Transcribe 2 モデルディレクトリ
+	// Replacements は認識結果に当てる置換辞書 (transcription.replacements)。
+	Replacements  []transcript.Replacement
 	ServerURL     string // 指定時は起動済み whisper-server を利用する
 	ServerBin     string
 	FFmpegBin     string
@@ -97,12 +106,21 @@ func Default() Config {
 		// 約 0.5 秒の無音で発話の終わりとみなし、確定する。
 		SilenceHangover: 500 * time.Millisecond,
 		MinSpeech:       400 * time.Millisecond,
-		// 長い発話は 12 秒で区切って確定する。
-		MaxSegment:    12 * time.Second,
+		// 長い発話は 20 秒で区切って確定する。区切る位置は手前 5 秒のうち最も静かな
+		// 位置にし、語の途中で切らない (12 秒ちょうどより CER が約 0.6 pt 良い)。
+		MaxSegment:    20 * time.Second,
+		SplitSearch:   5 * time.Second,
 		Preroll:       300 * time.Millisecond,
 		VADFloorRatio: 3.0,
-		// 静かな会議音声も拾えるよう、実機で確認した 0.006 より低い値にする。
-		VADAbsThreshold: 0.004,
+		// 下限しきい値は小さい声 (約 -60 dBFS) も拾えるよう低くし、雑音は次の仕組みで
+		// 抑える: 雑音床は 0.004 から始めて静かな入力では速く下げる、発話中は区間の
+		// 声より 20 dB 小さい音を無音とする、母音 (有声音) を 100ms 含まない区間は捨てる、
+		// 雑音床に届かない小さい声も母音なら拾う。
+		VADAbsThreshold: 0.0002,
+		VADReleaseRatio: 0.1,
+		VADMinVoiced:    100 * time.Millisecond,
+		VADInitialFloor: 0.004,
+		VADVoicedOnset:  true,
 		ShowInterim:     true,
 		// 発話開始から約 1 秒で最初の暫定表示、以後約 1 秒ごとに
 		// 発話開始からの音声を再認識して暫定行全体を差し替える。
