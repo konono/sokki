@@ -80,7 +80,7 @@ sokki                                            # 初回は音声認識の環�
 （`where.exe sokki` で見つかれば追加済みです）。
 
 1. **会議アプリの音を仮想オーディオデバイスに流す設定**が必要です。無料の [VB-CABLE](https://vb-audio.com/Cable/) を入れ、
-   会議アプリの「スピーカー」を `CABLE Input` にします（自分でも聞く場合は、Windows の「サウンド」→「録音」→ `CABLE Output` の
+   会議アプリの「スピーカー」を `CABLE Input` にします（日本語版の Windows では `スピーカー (VB-Audio Virtual Cable)` と表示されます。自分でも聞く場合は、Windows の「サウンド」→「録音」→ `CABLE Output` の
    プロパティ →「聴く」で、普段のスピーカーを選びます）。入力デバイスの既定名は `CABLE Output` です。
    別のデバイスを使う場合は `sokki list` で名前を確認し、`sokki --device "<名前>"` で指定します。
 2. 初回の起動で、音声認識の Python 環境とモデル、ffmpeg を `%LOCALAPPDATA%\sokki\cohere` に用意します（約 5 GB）。
