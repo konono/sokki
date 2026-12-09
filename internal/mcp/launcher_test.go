@@ -164,6 +164,7 @@ esac`)
 
 // 起動コマンドに会議の内容が混ざらず、引数が安全に引用されること。
 func TestLaunchCommandLineIsSafe(t *testing.T) {
+	skipOnWindows(t)
 	l := NewPaneLauncher("/path/to/sokki", "/base")
 	got := l.commandLine("20261016-150405", LaunchOptions{
 		OutputDir: "out dir",

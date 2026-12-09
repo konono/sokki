@@ -16,7 +16,7 @@
 
 ## すぐに使う
 
-Apple Silicon の Mac を推奨します（既定の音声認識が GPU (MPS) で動きます）。
+Apple Silicon の Mac を推奨します（既定の音声認識が GPU (MPS) で動きます）。Windows は[こちら](#quickstart-windows)。
 
 ```sh
 brew install go uv                               # uv は音声認識用の Python を用意するのに使う
@@ -41,6 +41,36 @@ sokki                                            # 初回は音声認識の環�
 
 保存先は既定でカレントディレクトリの `transcripts/` です。設定ファイルで変えられます（[設定ファイル](#設定ファイル)）。
 
+<a id="quickstart-windows"></a>
+
+### Windows で使う
+
+Windows 10 / 11（x64）で、PowerShell または Windows Terminal から使います。
+
+```powershell
+winget install --id=GoLang.Go -e
+winget install --id=astral-sh.uv -e               # 音声認識用の Python を用意するのに使う
+# ここでターミナルを開き直す (PATH を反映するため)
+go install github.com/konono/sokki/cmd/sokki@latest
+$env:Path += ";$(go env GOPATH)\bin"              # go install の置き場所 (%USERPROFILE%\go\bin) を PATH に加える
+sokki                                            # 初回は音声認識の環境を用意するか確認されます
+```
+
+`$env:Path += ...` はそのターミナルだけに効きます。次回以降も `sokki` で起動できるよう、
+「システムの環境変数の編集」→「環境変数」でユーザーの `Path` に `%USERPROFILE%\go\bin` を追加してください
+（`where.exe sokki` で見つかれば追加済みです）。
+
+1. **会議アプリの音を仮想オーディオデバイスに流す設定**が必要です。無料の [VB-CABLE](https://vb-audio.com/Cable/) を入れ、
+   会議アプリの「スピーカー」を `CABLE Input` にします（自分でも聞く場合は、Windows の「サウンド」→「録音」→ `CABLE Output` の
+   プロパティ →「聴く」で、普段のスピーカーを選びます）。入力デバイスの既定名は `CABLE Output` です。
+   別のデバイスを使う場合は `sokki list` で名前を確認し、`sokki --device "<名前>"` で指定します。
+2. 初回の起動で、音声認識の Python 環境とモデル、ffmpeg を `%LOCALAPPDATA%\sokki\cohere` に用意します（約 5 GB）。
+   GPU (MPS / CUDA) が無い場合は CPU で動くため、Mac より認識に時間がかかります。メモリが 16 GB 未満の PC では省メモリの形式 (bfloat16) を使います。
+3. マイクへのアクセスが許可されている必要があります（設定 → プライバシーとセキュリティ → マイク →「デスクトップ アプリがマイクにアクセスできるようにする」）。
+4. 自動要約は Mac と同じく Claude Code CLI（`claude`）を使います。
+
+AI からの録音操作（`sokki mcp`）は Zellij / tmux を前提にしているため、Windows では使えません。
+
 ## できることと、選ぶ構成
 
 **音声認識を1つ、要約・翻訳で共通に使うLLMを1つ選び、必要なものだけ用意してください。**
@@ -57,8 +87,8 @@ sokki                                            # 初回は音声認識の環�
 | 英語会議を日本語にライブ翻訳 | `--profile en`（= `--lang en --translate en-ja`） | 共通設定で選ぶClaudeまたはOllama（音声認識は既定の Cohere。whisper も可） | [翻訳](#setup-translation) |
 | AIに録音開始・停止や議事録参照を頼む | `sokki mcp` | MCP対応クライアント、panecom、Zellijまたはtmux | [MCP](#setup-mcp) |
 
-全録音構成で **macOS・ffmpeg・入力デバイス・マイク権限** が必要です。
-会議アプリの音を取る場合はLoopbackまたはBlackHoleを設定します。
+全録音構成で **macOS または Windows・ffmpeg・入力デバイス・マイク権限** が必要です（ffmpeg は `sokki setup` が用意します）。
+会議アプリの音を取る場合は、macOS ではLoopbackまたはBlackHole、Windows ではVB-CABLEを設定します。
 手動CLIでの録音・自動要約にはMCP、panecom、Zellij/tmuxは不要です。
 Cohere・Qwen選択時はwhisper.cpp不要、Ollama要約にはQwen用Python不要です。
 

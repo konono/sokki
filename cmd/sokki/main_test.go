@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -87,15 +88,28 @@ func homeWithBrokenConfig(t *testing.T) string {
 // fakeFFmpeg はデバイス一覧だけを返す。実機の ffmpeg や音声デバイスに依存しない。
 func fakeFFmpeg(t *testing.T) string {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "ffmpeg")
-	script := `#!/bin/sh
-printf '%s\n' 'AVFoundation audio devices:' '[0] Conference Output' '[1] BlackHole 2ch' >&2
-exit 1
-`
-	if err := os.WriteFile(path, []byte(script), 0o755); err != nil {
+	// テストのバイナリ自身を ffmpeg の代役にする (TestMain が SOKKI_FAKE_FFMPEG を見て
+	// デバイス一覧を出す)。sh スクリプトと違い Windows でも動く。
+	self, err := os.Executable()
+	if err != nil {
 		t.Fatal(err)
 	}
-	return path
+	t.Setenv("SOKKI_FAKE_FFMPEG", "1")
+	return self
+}
+
+// runFakeFFmpeg は ffmpeg -list_devices と同じ形の一覧を stderr に出して失敗する
+// (本物も入力が無いので非 0 で終わる)。
+func runFakeFFmpeg() {
+	if runtime.GOOS == "windows" {
+		fmt.Fprintln(os.Stderr, `[dshow @ 0000] "Conference Output" (audio)`)
+		fmt.Fprintln(os.Stderr, `[dshow @ 0000] "BlackHole 2ch" (audio)`)
+	} else {
+		fmt.Fprintln(os.Stderr, "AVFoundation audio devices:")
+		fmt.Fprintln(os.Stderr, "[0] Conference Output")
+		fmt.Fprintln(os.Stderr, "[1] BlackHole 2ch")
+	}
+	os.Exit(1)
 }
 
 func TestVersionBeforeConfigAndCapture(t *testing.T) {
@@ -236,6 +250,9 @@ func TestUsageMentionsListSubcommand(t *testing.T) {
 
 // TestMain は共有ビルド成果物を後片付けする。
 func TestMain(m *testing.M) {
+	if os.Getenv("SOKKI_FAKE_FFMPEG") == "1" {
+		runFakeFFmpeg()
+	}
 	code := m.Run()
 	if builtBin != "" {
 		_ = os.RemoveAll(filepath.Dir(builtBin))
