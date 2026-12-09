@@ -49,6 +49,14 @@ func NewStore(transcriptPath string) *Store {
 	}
 }
 
+// SetName は会議ボードの見出しに出す名前を変える (既定はファイルのベース名)。
+// 作業用の名前で書き、後で公開名に入れ替える場合に使う。
+func (s *Store) SetName(name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.name = name
+}
+
 // MarkdownPath は最新の会議ボードの保存先を返す。
 func (s *Store) MarkdownPath() string { return s.mdPath }
 

@@ -56,6 +56,10 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "setup" {
 		os.Exit(runSetup(os.Args[2:]))
 	}
+	// `sokki transcribe` は動画・音声ファイルを文字起こしする (音声デバイスは使わない)。
+	if len(os.Args) > 1 && os.Args[1] == "transcribe" {
+		os.Exit(runTranscribe(os.Args[2:]))
+	}
 
 	defaults := config.Default()
 	cfg := defaults
@@ -71,25 +75,11 @@ func main() {
 	fs.StringVar(&configPath, "config", "",
 		"設定ファイルのパス (既定: ~/.config/sokki/config.yaml があれば自動で読む)")
 	fs.StringVar(&profileName, "profile", "", "設定ファイル内の profile.NAME を選択")
+	registerRecognitionFlags(fs, &cfg)
 	fs.StringVar(&cfg.Device, "device", cfg.Device, "入力デバイス名 (avfoundation)")
-	fs.StringVar(&cfg.Model, "model", "", "ggml モデルのパス (既定: talknote の large-v3-turbo)")
-	fs.StringVar(&cfg.Backend, "backend", cfg.Backend, "認識 backend: whisper / qwen / cohere")
-	fs.StringVar(&cfg.FinalStrategy, "final-strategy", cfg.FinalStrategy, "確定文の処理: hybrid / whole (既定: cohere は whole、それ以外は hybrid)")
-	fs.StringVar(&cfg.QwenPython, "qwen-python", "", "Qwen 用の隔離 Python 実行ファイル (絶対パス)")
-	fs.StringVar(&cfg.QwenModel, "qwen-model", "", "ローカル Qwen3-ASR モデルディレクトリ (絶対パス)")
-	fs.StringVar(&cfg.CoherePython, "cohere-python", "", "Cohere 用の隔離 Python 実行ファイル (絶対パス、試験的)")
-	fs.StringVar(&cfg.CohereModel, "cohere-model", "", "ローカル Cohere Transcribe 2 モデルディレクトリ (絶対パス、試験的)")
-	fs.StringVar(&cfg.Language, "lang", cfg.Language, "認識する言語")
-	fs.StringVar(&cfg.Language, "l", cfg.Language, "認識する言語 (--lang の短縮形)")
-	fs.StringVar(&cfg.OutputDir, "out", cfg.OutputDir, "文字起こしの保存先ディレクトリ")
 	fs.BoolVar(&listDevices, "list-devices", false,
 		"音声入力デバイス一覧を表示して終了 (`sokki list` と同じ)")
 	fs.BoolVar(&cfg.ShowInterim, "interim", cfg.ShowInterim, "暫定結果を表示する")
-	fs.IntVar(&cfg.Threads, "threads", cfg.Threads, "推論スレッド数")
-	fs.StringVar(&cfg.ServerURL, "server-url", "", "起動済み whisper-server の URL (例 http://127.0.0.1:8080)")
-	fs.StringVar(&cfg.ServerBin, "server-bin", cfg.ServerBin, "whisper-server の実行ファイル")
-	fs.StringVar(&cfg.FFmpegBin, "ffmpeg", cfg.FFmpegBin, "ffmpeg の実行ファイル")
-	fs.StringVar(&cfg.InitialPrompt, "prompt", "", "認識のヒントになる初期プロンプト (固有名詞など)")
 	fs.StringVar(&cfg.PaneRole, "pane-role", "",
 		"AI 連携時の panecom role 名 (指定すると MCP から操作できる)")
 	fs.StringVar(&cfg.SessionID, "session-id", "", "会議 ID (省略時は開始時刻から生成)")
@@ -98,26 +88,10 @@ func main() {
 	fs.BoolVar(&cfg.ShowBoard, "board", cfg.ShowBoard, "pane 内に会議ボードを表示する")
 	fs.BoolVar(&cfg.AutoSummary, "auto-summary", cfg.AutoSummary,
 		"確定した発言から会議ボードを自動更新する (AI を呼ぶ)")
-	fs.StringVar(&cfg.SummaryProvider, "summary-provider", cfg.SummaryProvider,
-		"自動要約に使う AI (claude / ollama。その他は summary.command で指定)")
-	fs.StringVar(&cfg.SummaryModel, "summary-model", "", "自動要約のモデル (省略時は CLI の既定)")
-	fs.StringVar(&cfg.OllamaURL, "summary-ollama-url", cfg.OllamaURL, "要約用の既存 Ollama server URL (loopback のみ)")
-	fs.StringVar(&cfg.TranslateMode, "translate", "", "ライブ翻訳: en-ja (既定: 無効)")
-	fs.StringVar(&cfg.SummaryProvider, "llm-provider", cfg.SummaryProvider, "要約と翻訳に共通の AI (claude / ollama)")
-	fs.StringVar(&cfg.SummaryModel, "llm-model", "", "要約と翻訳に共通のモデル")
-	fs.StringVar(&cfg.OllamaURL, "llm-ollama-url", cfg.OllamaURL, "共通の Ollama server URL (loopback のみ)")
-	fs.DurationVar(&cfg.SilenceHangover, "silence", cfg.SilenceHangover, "この長さの無音で発話を確定する")
 	fs.DurationVar(&cfg.InterimAfter, "interim-after", cfg.InterimAfter,
 		"発話開始から最初の暫定表示までの時間")
 	fs.DurationVar(&cfg.InterimInterval, "interim-interval", cfg.InterimInterval,
 		"暫定表示を更新する間隔")
-	fs.DurationVar(&cfg.MaxSegment, "max-segment", cfg.MaxSegment, "1 発話区間の最大長")
-	fs.DurationVar(&cfg.SplitSearch, "split-search", cfg.SplitSearch, "最大長で区切るとき、手前のこの幅で最も静かな位置を探す (0 で最大長ちょうど)")
-	fs.Float64Var(&cfg.VADAbsThreshold, "vad-threshold", cfg.VADAbsThreshold, "発話判定の下限しきい値 (0-1)")
-	fs.Float64Var(&cfg.VADReleaseRatio, "vad-release", cfg.VADReleaseRatio, "発話中、区間の声の大きさのこの比より小さい音を無音とみなす (0 で無効)")
-	fs.DurationVar(&cfg.VADMinVoiced, "vad-min-voiced", cfg.VADMinVoiced, "区間の確定に必要な有声音 (母音など) の長さ (0 で無効)")
-	fs.Float64Var(&cfg.VADInitialFloor, "vad-initial-floor", cfg.VADInitialFloor, "雑音床の初期値 (0 で --vad-threshold と同じ)")
-	fs.BoolVar(&cfg.VADVoicedOnset, "vad-voiced-onset", cfg.VADVoicedOnset, "母音など周期を持つ音は雑音床によらず発話とみなす (--vad-min-voiced が必要)")
 
 	fs.Usage = func() {
 		fmt.Fprintf(os.Stderr, `sokki - 会議音声のローカル文字起こし
@@ -130,6 +104,7 @@ func main() {
   sokki mcp                              # AI (MCP) 用の stdio サーバー
   sokki eval run|report                  # 正解付き音声で認識精度を比較
   sokki setup                            # 音声認識 (Cohere) の環境を用意する
+  sokki transcribe FILE|DIR...           # 動画・音声ファイルを文字起こし (.txt と .srt)
 
 例:
   sokki                                  # 設定したデバイスから文字起こし
@@ -155,30 +130,7 @@ func main() {
 	}
 
 	// 設定ファイルを読み、「明示した CLI フラグ > YAML > 既定値」で確定する。
-	profileSet, configSet := false, false
-	fs.Visit(func(f *flag.Flag) {
-		if f.Name == "profile" {
-			profileSet = true
-		}
-		if f.Name == "config" {
-			configSet = true
-		}
-	})
-	var file *config.File
-	var err error
-	if configSet && configPath == "" && profileSet {
-		err = fmt.Errorf("--profile 指定時の --config のパスが空です")
-	} else {
-		file, err = loadConfigFile(configPath)
-	}
-	profilePath := configPath
-	if profilePath == "" {
-		profilePath, _ = config.DefaultConfigPath()
-	}
-	var selected *config.File
-	if err == nil && profileSet {
-		selected, err = file.SelectProfile(profileName, profilePath)
-	}
+	resolved, file, profilePath, err := resolveConfig(fs, defaults, cfg, configPath, profileName)
 	if err != nil {
 		// AI から起動された場合は、設定エラーも会議記録に残す
 		// (記録が無いと AI が原因を取得できず待ち続ける)。
@@ -186,12 +138,8 @@ func main() {
 		fmt.Fprintf(os.Stderr, "エラー: %v\n", err)
 		os.Exit(1)
 	}
-	if err := config.ValidateLLMFlags(fs); err != nil {
-		recordStartupFailure(cfg, err)
-		fmt.Fprintf(os.Stderr, "エラー: %v\n", err)
-		os.Exit(1)
-	}
-	cfg = config.ResolveSelected(defaults, cfg, fs, file, selected)
+	cfg = resolved
+	profileSet := flagSet(fs, "profile")
 	// pane role か会議 ID が指定されていれば AI 連携を有効にする。
 	cfg.EnableAI = cfg.PaneRole != "" || cfg.SessionID != ""
 	if cfg.EnableAI && cfg.MuxSession == "" {
@@ -394,4 +342,68 @@ func runList(args []string) int {
 	}
 	fmt.Println(audio.FormatDeviceList(devices))
 	return 0
+}
+
+// registerRecognitionFlags は録音と `sokki transcribe` で共通の、認識・保存・要約・翻訳・区間検出のフラグを登録する。
+func registerRecognitionFlags(fs *flag.FlagSet, cfg *config.Config) {
+	fs.StringVar(&cfg.Model, "model", "", "ggml モデルのパス (既定: talknote の large-v3-turbo)")
+	fs.StringVar(&cfg.Backend, "backend", cfg.Backend, "認識 backend: whisper / qwen / cohere")
+	fs.StringVar(&cfg.FinalStrategy, "final-strategy", cfg.FinalStrategy, "確定文の処理: hybrid / whole (既定: cohere は whole、それ以外は hybrid)")
+	fs.StringVar(&cfg.QwenPython, "qwen-python", "", "Qwen 用の隔離 Python 実行ファイル (絶対パス)")
+	fs.StringVar(&cfg.QwenModel, "qwen-model", "", "ローカル Qwen3-ASR モデルディレクトリ (絶対パス)")
+	fs.StringVar(&cfg.CoherePython, "cohere-python", "", "Cohere 用の隔離 Python 実行ファイル (絶対パス、試験的)")
+	fs.StringVar(&cfg.CohereModel, "cohere-model", "", "ローカル Cohere Transcribe 2 モデルディレクトリ (絶対パス、試験的)")
+	fs.StringVar(&cfg.Language, "lang", cfg.Language, "認識する言語")
+	fs.StringVar(&cfg.Language, "l", cfg.Language, "認識する言語 (--lang の短縮形)")
+	fs.StringVar(&cfg.OutputDir, "out", cfg.OutputDir, "文字起こしの保存先ディレクトリ")
+	fs.IntVar(&cfg.Threads, "threads", cfg.Threads, "推論スレッド数")
+	fs.StringVar(&cfg.ServerURL, "server-url", "", "起動済み whisper-server の URL (例 http://127.0.0.1:8080)")
+	fs.StringVar(&cfg.ServerBin, "server-bin", cfg.ServerBin, "whisper-server の実行ファイル")
+	fs.StringVar(&cfg.FFmpegBin, "ffmpeg", cfg.FFmpegBin, "ffmpeg の実行ファイル")
+	fs.StringVar(&cfg.InitialPrompt, "prompt", "", "認識のヒントになる初期プロンプト (固有名詞など)")
+	fs.StringVar(&cfg.SummaryProvider, "summary-provider", cfg.SummaryProvider,
+		"自動要約に使う AI (claude / ollama。その他は summary.command で指定)")
+	fs.StringVar(&cfg.SummaryModel, "summary-model", "", "自動要約のモデル (省略時は CLI の既定)")
+	fs.StringVar(&cfg.OllamaURL, "summary-ollama-url", cfg.OllamaURL, "要約用の既存 Ollama server URL (loopback のみ)")
+	fs.StringVar(&cfg.TranslateMode, "translate", "", "ライブ翻訳: en-ja (既定: 無効)")
+	fs.StringVar(&cfg.SummaryProvider, "llm-provider", cfg.SummaryProvider, "要約と翻訳に共通の AI (claude / ollama)")
+	fs.StringVar(&cfg.SummaryModel, "llm-model", "", "要約と翻訳に共通のモデル")
+	fs.StringVar(&cfg.OllamaURL, "llm-ollama-url", cfg.OllamaURL, "共通の Ollama server URL (loopback のみ)")
+	fs.DurationVar(&cfg.SilenceHangover, "silence", cfg.SilenceHangover, "この長さの無音で発話を確定する")
+	fs.DurationVar(&cfg.MaxSegment, "max-segment", cfg.MaxSegment, "1 発話区間の最大長")
+	fs.DurationVar(&cfg.SplitSearch, "split-search", cfg.SplitSearch, "最大長で区切るとき、手前のこの幅で最も静かな位置を探す (0 で最大長ちょうど)")
+	fs.Float64Var(&cfg.VADAbsThreshold, "vad-threshold", cfg.VADAbsThreshold, "発話判定の下限しきい値 (0-1)")
+	fs.Float64Var(&cfg.VADReleaseRatio, "vad-release", cfg.VADReleaseRatio, "発話中、区間の声の大きさのこの比より小さい音を無音とみなす (0 で無効)")
+	fs.DurationVar(&cfg.VADMinVoiced, "vad-min-voiced", cfg.VADMinVoiced, "区間の確定に必要な有声音 (母音など) の長さ (0 で無効)")
+	fs.Float64Var(&cfg.VADInitialFloor, "vad-initial-floor", cfg.VADInitialFloor, "雑音床の初期値 (0 で --vad-threshold と同じ)")
+	fs.BoolVar(&cfg.VADVoicedOnset, "vad-voiced-onset", cfg.VADVoicedOnset, "母音など周期を持つ音は雑音床によらず発話とみなす (--vad-min-voiced が必要)")
+}
+
+// resolveConfig は設定ファイル (--config / --profile) を読み、
+// 「明示した CLI フラグ > YAML > 既定値」で設定を確定する。
+// 録音と `sokki transcribe` で共通。
+func resolveConfig(fs *flag.FlagSet, defaults, parsed config.Config, configPath, profileName string) (config.Config, *config.File, string, error) {
+	profileSet, configSet := flagSet(fs, "profile"), flagSet(fs, "config")
+	var file *config.File
+	var err error
+	if configSet && configPath == "" && profileSet {
+		err = fmt.Errorf("--profile 指定時の --config のパスが空です")
+	} else {
+		file, err = loadConfigFile(configPath)
+	}
+	profilePath := configPath
+	if profilePath == "" {
+		profilePath, _ = config.DefaultConfigPath()
+	}
+	var selected *config.File
+	if err == nil && profileSet {
+		selected, err = file.SelectProfile(profileName, profilePath)
+	}
+	if err == nil {
+		err = config.ValidateLLMFlags(fs)
+	}
+	if err != nil {
+		return parsed, nil, profilePath, err
+	}
+	return config.ResolveSelected(defaults, parsed, fs, file, selected), file, profilePath, nil
 }
