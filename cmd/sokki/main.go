@@ -268,11 +268,9 @@ uv があれば uv で Python を用意します。無ければ python3.12 を�
 	return 0
 }
 
-// isTerminal は f が端末かを返す。/dev/null も文字デバイスなので、モードではなく
-// 端末としての問い合わせ (端末サイズの取得) が成功するかで判定する。
+// isTerminal は f が端末 (Windows はコンソール) かを返す。入力・出力のどちらにも使える。
 func isTerminal(f *os.File) bool {
-	_, _, ok := ui.TermSizeOf(f.Fd())
-	return ok
+	return ui.IsTerminal(f.Fd())
 }
 
 // runProfiles is a read-only management command; it never loads a model or audio.

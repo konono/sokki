@@ -38,12 +38,37 @@ def total_memory():
     try:
         return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
     except (AttributeError, ValueError, OSError):
-        return None  # Windows など: 分からなければ従来どおり float32
+        pass
+    if sys.platform == "win32":
+        import ctypes
+
+        class MemoryStatusEx(ctypes.Structure):
+            _fields_ = [("dwLength", ctypes.c_ulong), ("dwMemoryLoad", ctypes.c_ulong),
+                        ("ullTotalPhys", ctypes.c_ulonglong), ("ullAvailPhys", ctypes.c_ulonglong),
+                        ("ullTotalPageFile", ctypes.c_ulonglong), ("ullAvailPageFile", ctypes.c_ulonglong),
+                        ("ullTotalVirtual", ctypes.c_ulonglong), ("ullAvailVirtual", ctypes.c_ulonglong),
+                        ("ullAvailExtendedVirtual", ctypes.c_ulonglong)]
+
+        status = MemoryStatusEx()
+        status.dwLength = ctypes.sizeof(MemoryStatusEx)
+        if ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)):
+            return status.ullTotalPhys
+    return None  # 分からなければ float32
+
+
+def choose_device(torch):
+    if torch.backends.mps.is_available():
+        return "mps"
+    if torch.cuda.is_available():
+        return "cuda"
+    return "cpu"
 
 
 def choose_dtype(torch, device):
     if device == "mps":
         return torch.bfloat16
+    if device == "cuda":
+        return torch.bfloat16 if torch.cuda.is_bf16_supported() else torch.float32
     mem = total_memory()
     if mem is not None and mem < CPU_FLOAT32_MIN_MEMORY:
         return torch.bfloat16
@@ -57,7 +82,7 @@ class Recognizer:
 
         self.torch = torch
         self.language = language
-        self.device = "mps" if torch.backends.mps.is_available() else "cpu"
+        self.device = choose_device(torch)
         dtype = choose_dtype(torch, self.device)
         print(f"cohere worker: device={self.device} dtype={dtype}", file=sys.stderr, flush=True)
         self.processor = AutoProcessor.from_pretrained(model_dir, local_files_only=True)

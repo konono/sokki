@@ -431,3 +431,11 @@ func TestKeysSurviveIdlePeriodOnRealPTY(t *testing.T) {
 		t.Fatal("2 度目の放置後にキーが届かない")
 	}
 }
+
+// 実端末は入力側 (slave を stdin にした場合) でも端末と判定する。
+func TestIsTerminalOnRealPTY(t *testing.T) {
+	_, slave := openPTY(t)
+	if !IsTerminal(slave.Fd()) {
+		t.Fatal("実端末を端末と判定しなかった")
+	}
+}

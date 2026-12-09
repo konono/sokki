@@ -81,7 +81,10 @@ func Start(ctx context.Context, opt Options) (*Client, error) {
 	}
 	args := append([]string{"-u", "-c", string(opt.Source)}, opt.Args...)
 	cmd := proc.Command(context.Background(), opt.Python, args...)
-	cmd.Env = append(os.Environ(), "HF_HUB_OFFLINE=1", "TRANSFORMERS_OFFLINE=1", "HF_DATASETS_OFFLINE=1")
+	// PYTHONUTF8: Windows の Python は標準入出力を ANSI コードページ (日本語版は cp932) で
+	// 扱うため、JSON 行の日本語が壊れる。UTF-8 に固定する (macOS では既定と同じ)。
+	cmd.Env = append(os.Environ(), "HF_HUB_OFFLINE=1", "TRANSFORMERS_OFFLINE=1", "HF_DATASETS_OFFLINE=1",
+		"PYTHONUTF8=1", "PYTHONIOENCODING=utf-8")
 	in, err := cmd.StdinPipe()
 	if err != nil {
 		return nil, err

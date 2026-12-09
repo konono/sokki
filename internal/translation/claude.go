@@ -9,9 +9,9 @@ import (
 	"io"
 	"os/exec"
 	"strings"
-	"syscall"
 	"time"
 
+	"github.com/konono/sokki/internal/proc"
 	"github.com/konono/sokki/internal/summarizer"
 )
 
@@ -56,8 +56,7 @@ func (c *claudeClient) translate(ctx context.Context, contextLines, target []str
 	if err != nil {
 		return "", err
 	}
-	cmd := exec.Command(c.executable, args[1:]...)
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+	cmd := proc.Command(context.Background(), c.executable, args[1:]...)
 	cmd.WaitDelay = 300 * time.Millisecond
 	cmd.Stdin = strings.NewReader(translationPrompt(contextLines, target))
 	stdout := &cappedBuffer{max: maxClaudeOutput}
@@ -72,7 +71,7 @@ func (c *claudeClient) translate(ctx context.Context, contextLines, target []str
 	}
 	// A descendant can inherit stdout after the direct CLI exits. Kill the
 	// entire dedicated process group on cancellation and after bounded Wait.
-	killGroup := func() { _ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	killGroup := func() { proc.KillGroup(cmd) }
 	stop := context.AfterFunc(ctx, killGroup)
 	err = cmd.Wait()
 	stop()

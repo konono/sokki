@@ -1,6 +1,6 @@
 name: Install check
 
-# 新しく使う人と同じ手順 (brew で uv → go install → sokki setup) を、キャッシュを使わず
+# 新しく使う人と同じ手順 (uv の導入 → go install → sokki setup) を、キャッシュを使わず
 # まっさらなランナーでたどり、日本語の実音声が文字になるまでを確かめる。
 # モデル等の取得 (約 5 GB) に時間がかかるので、PR ごとではなく手動と週 1 回で回す。
 on:
@@ -31,5 +31,33 @@ jobs:
           sokki setup # 2 回目は「準備済み」で何もしない
       - name: 日本語の実音声を録音時と同じ経路で認識する
         run: go test ./internal/app -run TestCohereJapaneseEndToEnd -v -timeout 20m
+        env:
+          SOKKI_E2E_COHERE: '1'
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26'
+          cache: false
+      - name: README「すぐに使う」の手順 (Windows)
+        shell: pwsh
+        run: |
+          # README は winget で入れる。ランナーには winget が無いので公式の導入スクリプトを使う。
+          irm https://astral.sh/uv/install.ps1 | iex
+          $env:Path = "$env:USERPROFILE\.local\bin;$env:Path"
+          go install "github.com/konono/sokki/cmd/sokki@$env:GITHUB_SHA"
+          $env:Path = "$env:Path;$(go env GOPATH)\bin"
+          sokki --version
+          sokki setup
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          sokki setup # 2 回目は「準備済み」で何もしない
+          if ($LASTEXITCODE -ne 0) { exit 1 }
+          sokki list  # dshow でデバイス一覧を取れること (ランナーに音声デバイスは無い)
+      - name: 日本語の実音声を録音時と同じ経路で認識する
+        run: go test ./internal/app -run TestCohereJapaneseEndToEnd -v -timeout 40m
         env:
           SOKKI_E2E_COHERE: '1'

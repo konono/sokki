@@ -1,53 +1,5 @@
 package ui
 
-import (
-	"os"
-	"strconv"
-	"syscall"
-	"unsafe"
-)
-
-// TIOCGWINSZ (darwin) で端末の桁数を取得する。
-const tiocgwinsz = 0x40087468
-
-type winsize struct {
-	Row, Col, Xpixel, Ypixel uint16
-}
-
-// TermSize は端末の行数・桁数を返す。取得できない場合は 30, 100 を返す。
-func TermSize() (rows, cols int) {
-	if r, c, ok := TermSizeOf(os.Stdout.Fd()); ok {
-		return r, c
-	}
-	return 30, TermWidth()
-}
-
-// TermSizeOf は指定した fd の端末サイズを返す。
-// 端末でない場合は ok=false。
-func TermSizeOf(fd uintptr) (rows, cols int, ok bool) {
-	var ws winsize
-	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL,
-		fd, uintptr(tiocgwinsz), uintptr(unsafe.Pointer(&ws)))
-	if errno == 0 && ws.Row > 0 && ws.Col > 0 {
-		return int(ws.Row), int(ws.Col), true
-	}
-	return 0, 0, false
-}
-
-// TermWidth は端末の桁数を返す。取得できない場合は 100 を返す。
-func TermWidth() int {
-	var ws winsize
-	_, _, errno := syscall.Syscall(syscall.SYS_IOCTL,
-		os.Stdout.Fd(), uintptr(tiocgwinsz), uintptr(unsafe.Pointer(&ws)))
-	if errno == 0 && ws.Col > 0 {
-		return int(ws.Col)
-	}
-	if v, err := strconv.Atoi(os.Getenv("COLUMNS")); err == nil && v > 0 {
-		return v
-	}
-	return 100
-}
-
 // runeCells は 1 文字が占める端末上の桁数を返す。
 // 日本語などの全角文字は 2 桁として扱う。
 func runeCells(r rune) int {

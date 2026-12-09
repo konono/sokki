@@ -4,9 +4,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
-	"os/signal"
 	"path/filepath"
-	"syscall"
 	"time"
 
 	"github.com/konono/sokki/internal/board"
@@ -60,17 +58,13 @@ func (v *view) Start() {
 	v.watchKeys()
 }
 
-// watchResize は SIGWINCH を受けて端末サイズを取り直す。
+// watchResize は端末の大きさの変化を受けて画面を作り直す。
 //
 // 起動時の大きさのまま固定すると、pane を広げたときに
 // 下の領域が画面外に残り、発言ログも元の幅で折り返されてしまう。
 func (v *view) watchResize() {
-	ch := make(chan os.Signal, 1)
-	signal.Notify(ch, syscall.SIGWINCH)
-	v.stopResize = func() {
-		signal.Stop(ch)
-		close(ch)
-	}
+	ch, stop := resizeEvents()
+	v.stopResize = stop
 	go func() {
 		for range ch {
 			rows, cols := ui.TermSize()

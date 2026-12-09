@@ -10,7 +10,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/konono/sokki/internal/proc"
@@ -90,7 +89,7 @@ func (p *ExecProvider) Summarize(ctx context.Context, in Input) (Output, error) 
 	cmd := proc.Command(ctx, p.Command[0], p.Command[1:]...)
 	// A shell/CLI can leave a child holding stdout after its own cancellation.
 	// Cancel the dedicated process group and bound inherited-pipe draining.
-	cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) }
+	cmd.Cancel = func() error { proc.KillGroup(cmd); return nil }
 	cmd.WaitDelay = 300 * time.Millisecond
 	cmd.Stdin = strings.NewReader(BuildPrompt(in))
 	var stdout, stderr bytes.Buffer
@@ -98,9 +97,7 @@ func (p *ExecProvider) Summarize(ctx context.Context, in Input) (Output, error) 
 	cmd.Stderr = &stderr
 
 	err := cmd.Run()
-	if cmd.Process != nil {
-		_ = syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL)
-	}
+	proc.KillGroup(cmd)
 	if err != nil {
 		msg := strings.TrimSpace(stderr.String())
 		if msg == "" {

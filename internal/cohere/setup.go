@@ -175,6 +175,7 @@ func (e Env) Setup(ctx context.Context, out io.Writer) error {
 func (e Env) linkFFmpeg(ctx context.Context) error {
 	var buf strings.Builder
 	cmd := exec.CommandContext(ctx, e.Python(), "-c", "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())")
+	cmd.Env = append(os.Environ(), "PYTHONUTF8=1", "PYTHONIOENCODING=utf-8") // 日本語のユーザー名を含むパス
 	cmd.Stdout = &buf
 	if err := cmd.Run(); err != nil {
 		return fmt.Errorf("ffmpeg の場所を取得できません: %w", err)
@@ -211,8 +212,7 @@ func (e Env) createVenv(ctx context.Context, out io.Writer, req string) error {
 	}
 	python := findPython312()
 	if python == "" {
-		return errors.New("Python 3.12 が見つかりません。\n" +
-			"対処: brew install uv (推奨。Python も自動で用意します) または brew install python@3.12 を実行してから、もう一度起動してください")
+		return errors.New("Python 3.12 が見つかりません。\n" + installUVHint())
 	}
 	if err := run(ctx, out, python, "-m", "venv", e.venv()); err != nil {
 		return fmt.Errorf("Python 環境を作れません: %w", err)
@@ -223,7 +223,19 @@ func (e Env) createVenv(ctx context.Context, out io.Writer, req string) error {
 	return nil
 }
 
+// installUVHint は uv も Python 3.12 も無いときの対処。
+func installUVHint() string {
+	if runtime.GOOS == "windows" {
+		return "対処: winget install --id=astral-sh.uv -e (Python も自動で用意します) を実行し、ターミナルを開き直してからもう一度起動してください"
+	}
+	return "対処: brew install uv (推奨。Python も自動で用意します) または brew install python@3.12 を実行してから、もう一度起動してください"
+}
+
+// findPython312 は uv が無いときに使う Python 3.12 を探す (Windows は uv を前提にする)。
 func findPython312() string {
+	if runtime.GOOS == "windows" {
+		return ""
+	}
 	if p, err := exec.LookPath("python3.12"); err == nil {
 		return p
 	}
@@ -242,6 +254,7 @@ func run(ctx context.Context, out io.Writer, name string, args ...string) error 
 	cmd.Env = append(os.Environ(),
 		"HF_HUB_DISABLE_TELEMETRY=1",
 		"PIP_DISABLE_PIP_VERSION_CHECK=1",
+		"PYTHONUTF8=1",
 	)
 	return cmd.Run()
 }
