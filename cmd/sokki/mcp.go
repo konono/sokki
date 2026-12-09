@@ -29,7 +29,7 @@ func runMCP(args []string) int {
 		role     string
 		check    bool
 	)
-	fs := flag.NewFlagSet("sokki mcp", flag.ExitOnError)
+	fs := flag.NewFlagSet("sokki mcp", flag.ContinueOnError)
 	fs.StringVar(&sokkiBin, "sokki-bin", "", "録音に使う sokki の実行ファイル (既定: 自分自身)")
 	fs.StringVar(&baseDir, "panecom-dir", "",
 		"panecom の role 解決を行う作業ディレクトリ (既定: .panecom を持つ親、または $SOKKI_PANECOM_DIR)")
@@ -46,9 +46,12 @@ AI クライアントの MCP 設定から起動します。音声デバイスは
 
 オプション:
 `)
-		fs.PrintDefaults()
+		printFlags(fs)
 	}
-	_ = fs.Parse(args)
+	// ExitOnError にしない (runList と同じ理由)。
+	if code, done := parseSubcommandFlags(fs, args); done {
+		return code
+	}
 
 	if sokkiBin == "" {
 		exe, err := os.Executable()

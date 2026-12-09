@@ -96,3 +96,17 @@ func TestAnnounceShutdownSilentWithoutStop(t *testing.T) {
 		t.Fatalf("合図が無いのに表示した: %q", r.got())
 	}
 }
+
+// 正常に終わった後で合図の側も閉じた (後始末で context を閉じた) ときは何も出さない。
+func TestAnnounceShutdownSilentWhenBothClosed(t *testing.T) {
+	for i := 0; i < 200; i++ {
+		stopped, done := make(chan struct{}), make(chan struct{})
+		close(done)
+		close(stopped)
+		r := &sayRecorder{}
+		announceShutdown(stopped, make(chan os.Signal), done, time.Hour, r.say)
+		if len(r.got()) != 0 {
+			t.Fatalf("終了後に表示した: %q", r.got())
+		}
+	}
+}

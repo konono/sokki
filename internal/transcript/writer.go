@@ -65,6 +65,25 @@ func New(dir string, start time.Time) (*Writer, error) {
 	return w, nil
 }
 
+// Create は path に新しく書き出す Writer を返す (既存のファイルは置き換える)。
+// header はファイル先頭に書く 1 行。`sokki transcribe` の作業用ファイルに使う。
+func Create(path, header string) (*Writer, error) {
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		return nil, fmt.Errorf("保存先ディレクトリを作成できません (%s): %w", filepath.Dir(path), err)
+	}
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o644)
+	if err != nil {
+		return nil, fmt.Errorf("保存先ファイルを作成できません (%s): %w", path, err)
+	}
+	w := &Writer{path: path, file: f, buf: bufio.NewWriter(f)}
+	fmt.Fprintln(w.buf, header)
+	if err := w.buf.Flush(); err != nil {
+		_ = f.Close()
+		return nil, err
+	}
+	return w, nil
+}
+
 // createUnique は衝突しないファイルを作って返す。
 // base.txt が既にあれば base-2.txt, base-3.txt … を試す。
 func createUnique(dir, base string) (string, *os.File, error) {
@@ -238,10 +257,15 @@ func FormatOffset(d time.Duration) string {
 
 // Close はファイルを確実に閉じる。
 func (w *Writer) Close(end time.Time) error {
+	return w.CloseWith(fmt.Sprintf("# 終了: %s  (%d 行)", end.Format("2006-01-02 15:04:05"), w.count))
+}
+
+// CloseWith は footer を最後の行として書き、ファイルを確実に閉じる。
+func (w *Writer) CloseWith(footer string) error {
 	if w.file == nil {
 		return nil
 	}
-	fmt.Fprintf(w.buf, "# 終了: %s  (%d 行)\n", end.Format("2006-01-02 15:04:05"), w.count)
+	fmt.Fprintln(w.buf, footer)
 	if err := w.buf.Flush(); err != nil {
 		_ = w.file.Close()
 		w.file = nil

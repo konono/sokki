@@ -21,18 +21,30 @@ const shutdownReminderGap = time.Second
 // その後 done が閉じるまで、届いた Ctrl-C に shutdownWaiting で応える
 // (gap より短い間隔のものはまとめる)。終了処理そのものは止めない。
 func announceShutdown(stopped <-chan struct{}, sigs <-chan os.Signal, done <-chan struct{}, gap time.Duration, say func(string)) {
+	announceShutdownWith(shutdownNotice, shutdownWaiting, stopped, sigs, done, gap, say)
+}
+
+// announceShutdownWith は announceShutdown と同じ動作で、表示する文言を指定する。
+func announceShutdownWith(notice, waiting string, stopped <-chan struct{}, sigs <-chan os.Signal, done <-chan struct{}, gap time.Duration, say func(string)) {
 	select {
 	case <-stopped:
 	case <-done:
 		return
 	}
-	say(shutdownNotice)
+	// 両方が閉じていたら (終了処理が済んだ後に合図が来た = 正常終了時の後始末)、
+	// select はどちらを選ぶか決まらないので、終了済みを優先して何も出さない。
+	select {
+	case <-done:
+		return
+	default:
+	}
+	say(notice)
 	last := time.Now()
 	for {
 		select {
 		case <-sigs:
 			if now := time.Now(); now.Sub(last) >= gap {
-				say(shutdownWaiting)
+				say(waiting)
 				last = now
 			}
 		case <-done:

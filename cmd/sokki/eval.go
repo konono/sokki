@@ -47,18 +47,22 @@ report で比較できる形式で書き出します。データセットの全�
 データの用意は README「認識精度の比較 (sokki eval)」を参照してください。
 `
 
+// evalCommands は `sokki eval <名前>` のサブコマンド (`sokki help eval <名前>` もこれを見る)。
+var evalCommands = map[string]func(args []string) int{
+	"run":    runEvalRun,
+	"report": runEvalReport,
+	"score":  runEvalScore,
+}
+
 func runEval(args []string) int {
 	if len(args) == 0 {
 		fmt.Fprint(os.Stderr, evalUsage)
 		return 1
 	}
+	if run, ok := evalCommands[args[0]]; ok {
+		return run(args[1:])
+	}
 	switch args[0] {
-	case "run":
-		return runEvalRun(args[1:])
-	case "report":
-		return runEvalReport(args[1:])
-	case "score":
-		return runEvalScore(args[1:])
 	case "-h", "--help", "help":
 		fmt.Fprint(os.Stdout, evalUsage)
 		return 0
@@ -107,7 +111,7 @@ func runEvalRun(args []string) int {
 	fs.StringVar(&cfg.FFmpegBin, "ffmpeg", cfg.FFmpegBin, "ffmpeg の実行ファイル")
 	fs.Usage = func() {
 		fmt.Fprint(os.Stderr, evalUsage+"\nrun のオプション:\n")
-		fs.PrintDefaults()
+		printFlags(fs)
 	}
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -294,6 +298,19 @@ func runEvalReport(args []string) int {
 	iterations := fs.Int("bootstrap", 2000, "ブートストラップの反復回数")
 	seed := fs.Uint64("seed", 1, "乱数の種 (同じ入力なら同じ区間になる)")
 	partial := fs.Bool("partial", false, "発話集合が一致しなくても共通部分だけで比較する")
+	fs.Usage = func() {
+		fmt.Fprint(fs.Output(), `sokki eval report - eval run / score の結果を集計・比較する
+
+使い方:
+  sokki eval report [options] A.jsonl [B.jsonl ...]
+
+各結果の CER と RTF を表示し、2 つ以上なら 1 つ目を基準に対応のある比較
+(95% ブートストラップ区間) を表示します。
+
+オプション:
+`)
+		printFlags(fs)
+	}
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
@@ -350,6 +367,19 @@ func runEvalScore(args []string) int {
 	fs.StringVar(&manifest, "manifest", "", "「音声パス<TAB>正解」の TSV")
 	fs.StringVar(&hyp, "hyp", "", "外部ツールの認識結果 JSONL")
 	fs.StringVar(&out, "out", "", "採点結果を書く JSONL (既存ファイルは上書きしない)")
+	fs.Usage = func() {
+		fmt.Fprint(fs.Output(), `sokki eval score - 外部ツールの認識結果を eval run と同じ規則で採点する
+
+使い方:
+  sokki eval score --fleurs DIR|--manifest FILE.tsv --hyp HYP.jsonl --out FILE.jsonl
+
+HYP.jsonl は 1 行 1 発話の {"id","hyp","audio_sec","proc_sec","error"}。
+データセットの全発話が揃っている必要があります。結果は sokki eval report で比較できます。
+
+オプション:
+`)
+		printFlags(fs)
+	}
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
 			return 0
