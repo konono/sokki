@@ -1,6 +1,8 @@
 package ipc
 
 import (
+	"bufio"
+	"net"
 	"os"
 	"path/filepath"
 	"strings"
@@ -185,6 +187,56 @@ func TestServerSurvivesClientDisconnect(t *testing.T) {
 	}
 	if !Reachable(sock) {
 		t.Error("切断後に到達できない")
+	}
+}
+
+// つながったまま何も送らない相手がいても、Close は待たずに戻る
+// (録音を終えるときに sokki が止まらない)。
+func TestCloseWithIdleClient(t *testing.T) {
+	sock := shortSock(t)
+	srv, err := Listen(sock, &fakeHandler{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var conns []net.Conn
+	for i := 0; i < 3; i++ {
+		c, err := net.Dial("unix", sock)
+		if err != nil {
+			t.Fatal(err)
+		}
+		conns = append(conns, c)
+	}
+	t.Cleanup(func() {
+		for _, c := range conns {
+			c.Close()
+		}
+	})
+	// 1 本はやり取りを済ませてから黙る (handleConn が確実に読み込み待ちになっている)。
+	if _, err := conns[0].Write([]byte(`{"op":"status"}` + "\n")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := bufio.NewReader(conns[0]).ReadString('\n'); err != nil {
+		t.Fatal(err)
+	}
+
+	done := make(chan error, 1)
+	go func() { done <- srv.Close() }()
+	select {
+	case err := <-done:
+		if err != nil {
+			t.Fatalf("Close: %v", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("つながったままの相手がいると Close が戻らない")
+	}
+	// サーバー側から切られたことが相手に分かる。
+	for i, c := range conns {
+		_ = c.SetReadDeadline(time.Now().Add(3 * time.Second))
+		if _, err := c.Read(make([]byte, 1)); err == nil {
+			t.Errorf("%d 本目の接続が切られていない", i)
+		} else if ne, ok := err.(net.Error); ok && ne.Timeout() {
+			t.Errorf("%d 本目の接続が切られていない (読み込みが時間切れ)", i)
+		}
 	}
 }
 
