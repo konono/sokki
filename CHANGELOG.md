@@ -1,5 +1,21 @@
 # Changelog
 
+## [0.3.0](https://github.com/konono/sokki/compare/v0.2.0...v0.3.0) (2026-12-09)
+
+
+### Features
+
+* add sokki update to install the latest release ([#19](https://github.com/konono/sokki/issues/19)) ([44effb7](https://github.com/konono/sokki/commit/44effb731c56ecead38d3efc24f3b8dd0a1f3d44))
+* make Cohere the default and set it up on first run ([#12](https://github.com/konono/sokki/issues/12)) ([aff0d5b](https://github.com/konono/sokki/commit/aff0d5bb1e6773bc20e5f29dbab1ad2322e0aaf4))
+* support Windows ([#14](https://github.com/konono/sokki/issues/14)) ([c95f37a](https://github.com/konono/sokki/commit/c95f37a583fda3f0425b2946c35e13137b5cfac8))
+* transcribe video and audio files with sokki transcribe ([#16](https://github.com/konono/sokki/issues/16)) ([0b35066](https://github.com/konono/sokki/commit/0b350667d8b4d785a484715ab6dfa2f0f9521a12))
+
+
+### Bug Fixes
+
+* keep the profile example on the default Cohere backend ([#18](https://github.com/konono/sokki/issues/18)) ([a2967c8](https://github.com/konono/sokki/commit/a2967c83d816b57e9e4e96fc2242dab71b4688c6))
+* say right away that sokki is stopping when Ctrl-C is pressed ([#15](https://github.com/konono/sokki/issues/15)) ([37e0524](https://github.com/konono/sokki/commit/37e0524c4e4ec3bc4753baf3414056789fa0ff07))
+
 ## [0.2.0](https://github.com/konono/sokki/compare/v0.1.0...v0.2.0) (2026-12-09)
 
 
