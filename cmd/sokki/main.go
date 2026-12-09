@@ -8,8 +8,8 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/signal"
 	"strings"
@@ -62,7 +62,9 @@ func main() {
 	cfg := defaults
 	var opts rootOptions
 	fs := newRootFlagSet(&cfg, &opts)
-	_ = fs.Parse(os.Args[1:])
+	if code, done := parseFlags(fs, os.Args[1:]); done {
+		os.Exit(code)
+	}
 	// 録音はオプションだけを受け取る。それ以外の語 (打ち間違えたサブコマンド等) で
 	// 録音を始めないよう、使い方を表示して終了する。
 	if fs.NArg() > 0 {
@@ -130,15 +132,15 @@ type rootOptions struct {
 
 // newRootFlagSet は録音 (サブコマンドなし) のフラグを登録する。
 func newRootFlagSet(cfg *config.Config, o *rootOptions) *flag.FlagSet {
-	fs := flag.NewFlagSet("sokki", flag.ExitOnError)
+	fs := flag.NewFlagSet("sokki", flag.ContinueOnError)
 	fs.BoolVar(&o.showVersion, "version", false, "バージョンを表示して終了")
 	fs.StringVar(&o.configPath, "config", "",
 		"設定ファイルのパス (既定: ~/.config/sokki/config.yaml があれば自動で読む)")
 	fs.StringVar(&o.profileName, "profile", "", "設定ファイル内の profile.NAME を選択")
 	registerRecognitionFlags(fs, cfg)
-	fs.StringVar(&cfg.Device, "device", cfg.Device, "入力デバイス名 (avfoundation)")
+	fs.StringVar(&cfg.Device, "device", cfg.Device, "入力デバイス名 (名前は sokki list で確認)")
 	fs.BoolVar(&o.listDevices, "list-devices", false,
-		"音声入力デバイス一覧を表示して終了 (`sokki list` と同じ)")
+		"音声入力デバイス一覧を表示して終了 (sokki list と同じ)")
 	fs.BoolVar(&cfg.ShowInterim, "interim", cfg.ShowInterim, "暫定結果を表示する")
 	fs.StringVar(&cfg.PaneRole, "pane-role", "",
 		"AI 連携時の panecom role 名 (指定すると MCP から操作できる)")
@@ -153,8 +155,10 @@ func newRootFlagSet(cfg *config.Config, o *rootOptions) *flag.FlagSet {
 	fs.DurationVar(&cfg.InterimInterval, "interim-interval", cfg.InterimInterval,
 		"暫定表示を更新する間隔")
 	fs.Usage = func() {
-		fmt.Fprint(fs.Output(), rootUsage)
-		printFlags(fs)
+		out := fs.Output()
+		fmt.Fprint(out, rootUsage)
+		printFlagNames(out, fs, recordingBasicFlags)
+		fmt.Fprint(out, "\n録音のすべてのオプション (音声認識・表示・AI 連携・発話区間の検出): sokki help options\n")
 	}
 	return fs
 }
@@ -175,6 +179,7 @@ const rootUsage = `sokki - 会議音声のローカル文字起こし
   sokki transcribe FILE|DIR...           # 動画・音声ファイルを文字起こし (.txt と .srt)
   sokki update [--check]                 # sokki を最新版に更新する
   sokki help [サブコマンド]              # この説明、またはサブコマンドの説明を表示
+  sokki help options                     # 録音のすべてのオプション
 
   各サブコマンドの説明とオプションは sokki <サブコマンド> --help で表示します。
 
@@ -183,11 +188,35 @@ const rootUsage = `sokki - 会議音声のローカル文字起こし
   sokki list                             # capture.device に書く名前を調べる
   sokki --device "BlackHole 2ch"         # 入力デバイスを変更
   sokki --config ./my.yaml               # 設定ファイルを指定
-  sokki --model /path/to/ggml-model.bin  # モデルを変更
+  sokki --profile en                     # 設定ファイルの profile.en を使う
   sokki transcribe --help                # transcribe の使い方
 
-オプション (録音):
+よく使うオプション (録音):
 `
+
+// printOptionsHelp は `sokki help options`。録音のすべてのオプションを見出し別に表示し、
+// sokki transcribe と共通でないもの (録音だけのもの・transcribe だけのもの) を添える。
+func printOptionsHelp(out io.Writer, root *flag.FlagSet) {
+	cfg := config.Default()
+	tr := newTranscribeFlagSet(&cfg, &transcribeOptions{})
+	fmt.Fprint(out, "sokki - 録音のすべてのオプション\n\n録音 (sokki [options]) のオプションです。\n")
+	fmt.Fprintf(out, "このうち %s は録音だけのもので、それ以外は sokki transcribe でも使えます。\n",
+		strings.Join(flagsOnlyIn(root, tr), " "))
+	fmt.Fprintf(out, "sokki transcribe だけのオプション (%s) は sokki transcribe --help で表示します。\n\n",
+		strings.Join(flagsOnlyIn(tr, root), " "))
+	printFlagGroups(out, root, recordingFlagGroups)
+}
+
+// flagsOnlyIn は a にあって b に無いオプションを、説明に出す順 (名前順) に --name で返す。
+func flagsOnlyIn(a, b *flag.FlagSet) []string {
+	var names []string
+	a.VisitAll(func(f *flag.Flag) {
+		if !hiddenFlags[f.Name] && b.Lookup(f.Name) == nil {
+			names = append(names, "--"+f.Name)
+		}
+	})
+	return names
+}
 
 // runHelp は `sokki help [サブコマンド]` (eval は `sokki help eval [run|report|score]` も可)。
 // 指定したサブコマンドを --help 付きで実行して説明を表示する。
@@ -200,6 +229,14 @@ func runHelp(args []string) int {
 	root := newRootFlagSet(&cfg, &rootOptions{})
 	if len(args) == 0 || (len(args) == 1 && args[0] == "help") {
 		root.Usage()
+		return 0
+	}
+	if args[0] == "options" {
+		if len(args) > 1 {
+			fmt.Fprintf(os.Stderr, "エラー: sokki help options に余分な引数があります: %s\n", strings.Join(args[1:], " "))
+			return 2
+		}
+		printOptionsHelp(root.Output(), root)
 		return 0
 	}
 	run, ok := subcommands[args[0]]
@@ -259,13 +296,7 @@ const versionUsage = `sokki version - sokki のバージョンを表示する
 // parseSubcommandFlags はサブコマンドのフラグを解析する。--help なら説明を表示済みで (0, true)、
 // フラグの誤りなら (2, true) を返す (flag.ExitOnError と同じ終了コード。ただしプロセスは終了しない)。
 func parseSubcommandFlags(fs *flag.FlagSet, args []string) (int, bool) {
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return 0, true
-		}
-		return 2, true
-	}
-	return 0, false
+	return parseFlags(fs, args)
 }
 
 // isHelpArg は flag パッケージと同じく -h / -help / --help (と --h) を説明の要求とみなす。
@@ -294,11 +325,11 @@ uv があれば uv で Python を用意します。無ければ python3.12 を�
 `)
 		printFlags(fs)
 	}
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return 0
+	if code, done := parseFlags(fs, args); done {
+		if code != 0 {
+			return 1
 		}
-		return 1
+		return 0
 	}
 	if fs.NArg() != 0 {
 		fs.Usage()
@@ -345,11 +376,11 @@ func runProfiles(args []string) int {
 `)
 		printFlags(fs)
 	}
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return 0
+	if code, done := parseFlags(fs, args); done {
+		if code != 0 {
+			return 1
 		}
-		return 1
+		return 0
 	}
 	if len(fs.Args()) != 0 {
 		fs.Usage()
@@ -475,7 +506,7 @@ func runList(args []string) int {
 
 // registerRecognitionFlags は録音と `sokki transcribe` で共通の、認識・保存・要約・翻訳・区間検出のフラグを登録する。
 func registerRecognitionFlags(fs *flag.FlagSet, cfg *config.Config) {
-	fs.StringVar(&cfg.Model, "model", "", "ggml モデルのパス (既定: talknote の large-v3-turbo)")
+	fs.StringVar(&cfg.Model, "model", "", "Whisper の ggml モデルのパス (--backend whisper のとき。既定: talknote の large-v3-turbo)")
 	fs.StringVar(&cfg.Backend, "backend", cfg.Backend, "認識 backend: whisper / qwen / cohere")
 	fs.StringVar(&cfg.FinalStrategy, "final-strategy", cfg.FinalStrategy, "確定文の処理: hybrid / whole (既定: cohere は whole、それ以外は hybrid)")
 	fs.StringVar(&cfg.QwenPython, "qwen-python", "", "Qwen 用の隔離 Python 実行ファイル (絶対パス)")
