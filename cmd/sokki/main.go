@@ -67,7 +67,7 @@ func main() {
 	fs.StringVar(&cfg.Device, "device", cfg.Device, "入力デバイス名 (avfoundation)")
 	fs.StringVar(&cfg.Model, "model", "", "ggml モデルのパス (既定: talknote の large-v3-turbo)")
 	fs.StringVar(&cfg.Backend, "backend", cfg.Backend, "認識 backend: whisper / qwen / cohere")
-	fs.StringVar(&cfg.FinalStrategy, "final-strategy", cfg.FinalStrategy, "確定文の処理: hybrid / whole")
+	fs.StringVar(&cfg.FinalStrategy, "final-strategy", cfg.FinalStrategy, "確定文の処理: hybrid / whole (既定: cohere は whole、それ以外は hybrid)")
 	fs.StringVar(&cfg.QwenPython, "qwen-python", "", "Qwen 用の隔離 Python 実行ファイル (絶対パス)")
 	fs.StringVar(&cfg.QwenModel, "qwen-model", "", "ローカル Qwen3-ASR モデルディレクトリ (絶対パス)")
 	fs.StringVar(&cfg.CoherePython, "cohere-python", "", "Cohere 用の隔離 Python 実行ファイル (絶対パス、試験的)")
