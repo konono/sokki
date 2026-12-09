@@ -124,8 +124,19 @@ func (c Config) ResolveRecognitionModel() (string, error) {
 	if c.Backend == BackendCohere {
 		return c.CohereModel, nil
 	}
-	return c.ResolveModel()
+	path, err := c.ResolveModel()
+	if err != nil {
+		// 既定は Cohere なので、ここに来るのは whisper を選んだときだけ。
+		// 古い見本の設定をコピーして、意図せず whisper になっている場合もあるため戻し方を添える。
+		return "", fmt.Errorf("%w\n\n%s", err, whisperSelectedHint)
+	}
+	return path, nil
 }
+
+// whisperSelectedHint は whisper のモデルが見つからないときに添える、既定 (Cohere) への戻し方。
+const whisperSelectedHint = "補足: 音声認識が whisper になっています (設定ファイルの transcription.backend: whisper か --backend whisper)。\n" +
+	"      Whisper を使うつもりが無ければ、その指定を消すと既定の Cohere を使います\n" +
+	"      (Cohere の環境は初回起動時か sokki setup で用意します)。"
 
 // executable は実行できるファイルかを返す。Windows のファイルには実行ビットが無い
 // (Go は常に 0666 か 0444 を返す) ので、存在すれば実行できるとみなす。
