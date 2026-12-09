@@ -3,7 +3,6 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
 	"io"
@@ -113,11 +112,11 @@ func runEvalRun(args []string) int {
 		fmt.Fprint(os.Stderr, evalUsage+"\nrun のオプション:\n")
 		printFlags(fs)
 	}
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return 0
+	if code, done := parseFlags(fs, args); done {
+		if code != 0 {
+			return 1
 		}
-		return 1
+		return 0
 	}
 	if fs.NArg() != 0 {
 		fmt.Fprintf(os.Stderr, "エラー: 余分な引数があります: %s\n", strings.Join(fs.Args(), " "))
@@ -311,11 +310,11 @@ func runEvalReport(args []string) int {
 `)
 		printFlags(fs)
 	}
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return 0
+	if code, done := parseFlags(fs, args); done {
+		if code != 0 {
+			return 1
 		}
-		return 1
+		return 0
 	}
 	files := fs.Args()
 	if len(files) == 0 {
@@ -380,11 +379,11 @@ HYP.jsonl は 1 行 1 発話の {"id","hyp","audio_sec","proc_sec","error"}。
 `)
 		printFlags(fs)
 	}
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return 0
+	if code, done := parseFlags(fs, args); done {
+		if code != 0 {
+			return 1
 		}
-		return 1
+		return 0
 	}
 	if err := evalScore(fleurs, split, manifest, hyp, out); err != nil {
 		fmt.Fprintf(os.Stderr, "エラー: %v\n", err)

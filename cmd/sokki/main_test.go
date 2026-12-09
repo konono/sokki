@@ -734,8 +734,8 @@ func TestEverySubcommandHasHelp(t *testing.T) {
 		if code != 0 || !strings.Contains(out, want) || !strings.Contains(out, "使い方") {
 			t.Errorf("args=%q exit=%d output:\n%s", args, code, out)
 		}
-		// 2 文字以上のオプションは --name で表示する。
-		if m := regexp.MustCompile(`(?m)^  -[A-Za-z][-A-Za-z]+`).FindString(out); m != "" {
+		// オプションは --name で表示する (1 つのハイフンは出さない)。
+		if m := regexp.MustCompile(`(?m)^  -[A-Za-z][-A-Za-z]*`).FindString(out); m != "" {
 			t.Errorf("args=%q で 1 つのハイフンのオプション %q が表示された", args, m)
 		}
 	}
@@ -744,6 +744,66 @@ func TestEverySubcommandHasHelp(t *testing.T) {
 	for name := range subcommands {
 		if !strings.Contains(out, "\n  sokki "+name+" ") {
 			t.Errorf("ヘルプの一覧に %s が無い:\n%s", name, out)
+		}
+	}
+}
+
+// `sokki --help` はよく使うオプションだけを出し、すべては `sokki help options` で見せる。
+func TestRootHelpShowsCommonOptionsOnly(t *testing.T) {
+	bin := buildSokki(t)
+	home := homeWithBrokenConfig(t)
+	short, code := runSokki(t, bin, home, "--help")
+	if code != 0 || !strings.Contains(short, "sokki help options") || !strings.Contains(short, "--device") {
+		t.Fatalf("exit=%d output:\n%s", code, short)
+	}
+	for _, hidden := range []string{"--vad-threshold", "--interim-after", "--llm-model", "--list-devices"} {
+		if strings.Contains(short, hidden) {
+			t.Errorf("sokki --help に細かいオプション %s が出ている", hidden)
+		}
+	}
+	all, code := runSokki(t, bin, home, "help", "options")
+	if code != 0 {
+		t.Fatalf("help options exit=%d\n%s", code, all)
+	}
+	for _, want := range []string{"発話区間の検出", "--vad-threshold", "--interim-after", "--llm-model", "--device"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("sokki help options に %s が無い:\n%s", want, all)
+		}
+	}
+	// 対象範囲: 録音だけのもの・transcribe だけのものを正しく示す。
+	for _, want := range []string{"録音だけのもの", "--auto-summary", "--pane-role", "(--force --summary) は sokki transcribe --help"} {
+		if !strings.Contains(all, want) {
+			t.Errorf("sokki help options に %q が無い:\n%s", want, all)
+		}
+	}
+	if regexp.MustCompile(`録音だけのものは?[^\n]*--(lang|backend|translate|config)\b`).MatchString(all) {
+		t.Errorf("transcribe でも使えるオプションを録音だけと書いている:\n%s", all)
+	}
+	if m := regexp.MustCompile(`(?m)^  -[A-Za-z]`).FindString(all); m != "" || strings.Contains(all, "default") {
+		t.Errorf("1 つのハイフンまたは英語の既定値表示が出ている:\n%s", all)
+	}
+	if _, code := runSokki(t, bin, home, "help", "options", "extra"); code != 2 {
+		t.Errorf("help options extra の終了コード = %d (want 2)", code)
+	}
+	tr, _ := runSokki(t, bin, home, "transcribe", "--help")
+	if !strings.Contains(tr, "sokki help options") || strings.Contains(tr, "--vad-threshold") {
+		t.Errorf("transcribe --help:\n%s", tr)
+	}
+}
+
+// 不正なオプションは日本語の短いエラー (--name 表記) と --help の案内で終了コード 2。録音は始めない。
+func TestBadOptionErrorInJapanese(t *testing.T) {
+	bin := buildSokki(t)
+	home := homeWithBrokenConfig(t)
+	for args, want := range map[string]string{
+		"--nope":                  "エラー: 不明なオプションです: --nope",
+		"--threads abc":           `エラー: --threads の値が不正です: "abc"`,
+		"transcribe --out":        "エラー: --out には値が必要です",
+		"transcribe --nope a.mp4": "使い方は sokki transcribe --help で表示します。",
+	} {
+		out, code := runSokki(t, bin, home, strings.Fields(args)...)
+		if code != 2 || !strings.Contains(out, want) || strings.Contains(out, "flag provided") {
+			t.Errorf("args=%q exit=%d output:\n%s", args, code, out)
 		}
 	}
 }

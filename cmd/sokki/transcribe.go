@@ -13,21 +13,36 @@ import (
 	"github.com/konono/sokki/internal/ui"
 )
 
+// transcribeBasicFlags は `sokki transcribe --help` に出すオプション
+// (残りは録音と共通なので `sokki help options` で見る)。
+var transcribeBasicFlags = []string{
+	"config", "profile", "out", "lang", "backend", "prompt", "translate", "summary", "force",
+}
+
+// transcribeOptions は `sokki transcribe` だけのフラグ。
+type transcribeOptions struct {
+	configPath, profileName string
+	summary, force          bool
+}
+
+// newTranscribeFlagSet は `sokki transcribe` のフラグを登録する (説明は runTranscribe で付ける)。
+func newTranscribeFlagSet(cfg *config.Config, o *transcribeOptions) *flag.FlagSet {
+	fs := flag.NewFlagSet("sokki transcribe", flag.ContinueOnError)
+	fs.StringVar(&o.configPath, "config", "",
+		"設定ファイルのパス (既定: ~/.config/sokki/config.yaml があれば自動で読む)")
+	fs.StringVar(&o.profileName, "profile", "", "設定ファイル内の profile.NAME を選択")
+	registerRecognitionFlags(fs, cfg)
+	fs.BoolVar(&o.summary, "summary", false, "最後に要約 (会議ボード <名前>.md) も作る (AI を呼ぶ)")
+	fs.BoolVar(&o.force, "force", false, "処理済みのファイルも作り直す")
+	return fs
+}
+
 // runTranscribe は動画・音声ファイルを文字起こしする (`sokki transcribe`)。
 func runTranscribe(args []string) int {
 	defaults := config.Default()
 	cfg := defaults
-	var (
-		configPath, profileName string
-		summary, force          bool
-	)
-	fs := flag.NewFlagSet("sokki transcribe", flag.ContinueOnError)
-	fs.StringVar(&configPath, "config", "",
-		"設定ファイルのパス (既定: ~/.config/sokki/config.yaml があれば自動で読む)")
-	fs.StringVar(&profileName, "profile", "", "設定ファイル内の profile.NAME を選択")
-	registerRecognitionFlags(fs, &cfg)
-	fs.BoolVar(&summary, "summary", false, "最後に要約 (会議ボード <名前>.md) も作る (AI を呼ぶ)")
-	fs.BoolVar(&force, "force", false, "処理済みのファイルも作り直す")
+	var o transcribeOptions
+	fs := newTranscribeFlagSet(&cfg, &o)
 	fs.Usage = func() {
 		fmt.Fprintf(os.Stderr, `sokki transcribe - 動画・音声ファイルの文字起こし
 
@@ -50,22 +65,20 @@ func runTranscribe(args []string) int {
   sokki transcribe --out ./notes --summary ~/Movies/talks/
   sokki transcribe --profile en --translate en-ja lecture.mkv
 
-オプション:
+よく使うオプション:
 `)
-		printFlags(fs)
+		printFlagNames(os.Stderr, fs, transcribeBasicFlags)
+		fmt.Fprint(os.Stderr, "\n音声認識・翻訳・発話区間の検出などのオプションは録音と共通です。一覧: sokki help options\n(--device や --auto-summary など、一覧のうち録音だけのものは使えません)\n")
 	}
-	if err := fs.Parse(args); err != nil {
-		if err == flag.ErrHelp {
-			return 0
-		}
-		return 2
+	if code, done := parseFlags(fs, args); done {
+		return code
 	}
 	if fs.NArg() == 0 {
 		fs.Usage()
 		return 2
 	}
 
-	cfg, file, profilePath, err := resolveConfig(fs, defaults, cfg, configPath, profileName)
+	cfg, file, profilePath, err := resolveConfig(fs, defaults, cfg, o.configPath, o.profileName)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "エラー: %v\n", err)
 		return 1
@@ -75,10 +88,10 @@ func runTranscribe(args []string) int {
 	defer stop()
 	con := ui.New()
 	if flagSet(fs, "profile") {
-		con.Info("profile      : %s (%s)", profileName, profilePath)
+		con.Info("profile      : %s (%s)", o.profileName, profilePath)
 	}
-	if file != nil && configPath != "" {
-		con.Info("設定ファイル : %s", configPath)
+	if file != nil && o.configPath != "" {
+		con.Info("設定ファイル : %s", o.configPath)
 	}
 	interactive := isTerminal(os.Stdin) && isTerminal(os.Stderr)
 	if err := app.EnsureCohere(ctx, &cfg, os.Stdin, os.Stderr, interactive); err != nil {
@@ -88,7 +101,7 @@ func runTranscribe(args []string) int {
 	app.ResolveFFmpeg(&cfg)
 	con.Info("認識 backend : %s / 言語 %s", cfg.Backend, cfg.Language)
 	rep, err := app.TranscribeFiles(ctx, cfg, app.FileOptions{
-		Inputs: fs.Args(), Summary: summary, Force: force,
+		Inputs: fs.Args(), Summary: o.summary, Force: o.force,
 	}, con)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "エラー: %v\n", err)
