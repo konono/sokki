@@ -98,8 +98,8 @@ ffmpeg のエラーは標準エラーから拾い、マイク権限やデバイ�
 
 | backend | プロセス | 受け渡し | 主な設定 |
 |---|---|---|---|
-| **whisper** (既定) | `whisper-server` (whisper.cpp)。sokki が `127.0.0.1` の空きポートで起動する | HTTP `POST /inference` に、multipart/form-data で WAV を送る | `-l <言語> -t <スレッド数> -nt` (時刻は sokki が付けるので出力させない)。リクエストに `temperature=0.0`、`temperature_inc=0.2`、`response_format=json`、`language`、任意で `prompt` (固有名詞のヒント) |
-| **Cohere Transcribe 2** (試験的) | sokki に埋め込んだ Python worker を、指定の Python で起動する | 標準入出力で 1 行 1 JSON。要求は `{"id":N,"wav_base64":"..."}`、応答は `{"id":N,"text":"..."}` | ローカルのモデルディレクトリだけを読む (`local_files_only`)。Apple Silicon では MPS・bfloat16 |
+| **whisper** | `whisper-server` (whisper.cpp)。sokki が `127.0.0.1` の空きポートで起動する | HTTP `POST /inference` に、multipart/form-data で WAV を送る | `-l <言語> -t <スレッド数> -nt` (時刻は sokki が付けるので出力させない)。リクエストに `temperature=0.0`、`temperature_inc=0.2`、`response_format=json`、`language`、任意で `prompt` (固有名詞のヒント) |
+| **Cohere Transcribe 2** (既定) | sokki に埋め込んだ Python worker を、`sokki setup` が用意した (または指定の) Python で起動する | 標準入出力で 1 行 1 JSON。要求は `{"id":N,"wav_base64":"..."}`、応答は `{"id":N,"text":"..."}` | ローカルのモデルディレクトリだけを読む (`local_files_only`)。Apple Silicon では MPS・bfloat16 |
 | **Qwen3-ASR** (試験的) | 同上 | 同上 | MLX (`mlx_audio`) で読み込む。言語は日本語、`temperature=0.0` |
 
 - whisper-server は、0.1 秒の無音を実際に認識できるまで待ってから録音を始めます。

@@ -1,0 +1,35 @@
+name: Install check
+
+# 新しく使う人と同じ手順 (brew で uv → go install → sokki setup) を、キャッシュを使わず
+# まっさらなランナーでたどり、日本語の実音声が文字になるまでを確かめる。
+# モデル等の取得 (約 5 GB) に時間がかかるので、PR ごとではなく手動と週 1 回で回す。
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: '0 18 * * 0' # 毎週月曜 03:00 JST
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26'
+          cache: false
+      - name: README「すぐに使う」の手順
+        run: |
+          brew install uv
+          go install "github.com/konono/sokki/cmd/sokki@${GITHUB_SHA}"
+          export PATH="$PATH:$(go env GOPATH)/bin"
+          sokki --version
+          sokki setup
+          sokki setup # 2 回目は「準備済み」で何もしない
+      - name: 日本語の実音声を録音時と同じ経路で認識する
+        run: go test ./internal/app -run TestCohereJapaneseEndToEnd -v -timeout 20m
+        env:
+          SOKKI_E2E_COHERE: '1'

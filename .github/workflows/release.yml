@@ -22,8 +22,33 @@ jobs:
       - run: go test ./...
       - run: go vet ./...
 
+  # 既定の音声認識 (Cohere) を sokki setup で用意し、日本語の実音声を録音時と同じ経路で流す。
+  # Python 環境とモデル (約 5 GB) はキャッシュし、依存かモデルの版が変わったときだけ取り直す。
+  e2e-ja:
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v6
+        with:
+          go-version: '1.26'
+          cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - id: cohere
+        run: echo "rev=$(grep -o 'ModelRevision = "[0-9a-f]*"' internal/cohere/setup.go | cut -d'"' -f2)" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.local/share/sokki/cohere
+          key: cohere-${{ runner.os }}-${{ runner.arch }}-${{ steps.cohere.outputs.rev }}-${{ hashFiles('internal/cohere/requirements.txt') }}
+      - run: go run ./cmd/sokki setup
+      - run: go test ./internal/app -run TestCohereJapaneseEndToEnd -v -timeout 20m
+        env:
+          SOKKI_E2E_COHERE: '1'
+
   release-please:
-    needs: test
+    needs: [test, e2e-ja]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -40,7 +65,7 @@ jobs:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
 
   goreleaser:
-    needs: [test, release-please]
+    needs: [test, e2e-ja, release-please]
     if: needs.release-please.outputs.release_created == 'true'
     runs-on: macos-latest
     permissions:

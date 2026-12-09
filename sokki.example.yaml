@@ -34,8 +34,9 @@ capture:
   device: "Conference Output"
 
 transcription:
-  # 既定は whisper。Qwen を明示選択する場合は qwen、Cohere Transcribe 2 (試験的) は cohere にする。
-  backend: whisper
+  # 既定は cohere (Cohere Transcribe 2。初回起動時か sokki setup で環境を用意する)。
+  # whisper.cpp を使う場合は whisper、Qwen3-ASR は qwen にする。
+  # backend: cohere
 
   # hybrid: 全体と分割/C7を合流。whole: 全体を1回だけ認識。
   # 省略すると backend に合わせて選ぶ (cohere は whole、それ以外は hybrid)。
@@ -47,8 +48,9 @@ transcription:
   # qwen_python: "/Users/you/.venvs/sokki-qwen/bin/python"
   # qwen_model: "/Users/you/models/Qwen3-ASR-1.7B-bf16"
 
-  # Cohere Transcribe 2 (試験的) を使う場合のみ、隔離 Python とローカルモデルを絶対パスで指定する。
-  # language は ja / en。README「Cohere Transcribe 2で文字起こしする準備」参照。
+  # Cohere を自分で用意した隔離 Python とローカルモデルで使う場合のみ、両方を絶対パスで指定する
+  # (省略時は sokki setup が用意した環境を使う)。language は ja / en。
+  # README「Cohere Transcribe 2で文字起こしする準備」参照。
   # cohere_python: "/Users/you/.venvs/sokki-cohere/bin/python"
   # cohere_model: "/Users/you/models/cohere-transcribe-2.0"
 
