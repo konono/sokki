@@ -132,3 +132,131 @@ func TestPlanCuesShortSegmentStaysInside(t *testing.T) {
 		t.Fatalf("極短区間: %+v", one)
 	}
 }
+
+// 表示幅が 1 行の目安を超える字幕は、中ほどの読点や語の切れ目で 2 行に分ける。
+func TestWrapCueText(t *testing.T) {
+	cases := map[string]string{
+		// 36 文字。中ほどの読点の後で分ける。
+		"サンプル商事のえっと開発チームから、新しい機能を紹介させていただきます。": "サンプル商事のえっと開発チームから、\n新しい機能を紹介させていただきます。",
+		// 読点が無ければ、ひらがなの後に漢字・カタカナが続く位置で分ける。
+		"思ったより機械に任せる範囲が大きいなっていう印象を持ちました": "思ったより機械に任せる範囲が\n大きいなっていう印象を持ちました",
+		// 短い行と、半角 42 桁以内の英文はそのまま。
+		"ABC2026の発表としまして、":                          "ABC2026の発表としまして、",
+		"Students can define their positions here.": "Students can define their positions here.",
+		// 長い英文は中ほどの空白で分ける。
+		"Appropriate use of blogs can empower students to think": "Appropriate use of blogs can\nempower students to think",
+	}
+	for in, want := range cases {
+		if got := wrapCueText(in); got != want {
+			t.Errorf("%q\n got %q\nwant %q", in, got, want)
+		}
+	}
+	// 1 枚の上限 (42 文字) の日本語は、どちらの行も 1 行の目安に近い長さになる。
+	long := strings.Repeat("あいうえおかきくけこ", 4) + "まみ"
+	for _, line := range strings.Split(wrapCueText(long), "\n") {
+		if n := len([]rune(line)); n < 13 || n > 29 {
+			t.Fatalf("偏った分け方: %q", wrapCueText(long))
+		}
+	}
+	// 行頭に句読点や長音を置かない。
+	for _, line := range strings.Split(wrapCueText("聞き間違いであったりだとかというところで、えっと、もっともらしく書いちゃうっていうところや"), "\n") {
+		if isCueMark([]rune(line)[0]) {
+			t.Fatalf("行頭に記号: %q", line)
+		}
+	}
+}
+
+// 2 行は偏らない (読点を優先しても目標から大きく離れない)。
+func TestWrapCueTextBalanced(t *testing.T) {
+	got := wrapCueText("この説明をするにあたって、なぜえっと思いついたかというところなんですけれども、")
+	lines := strings.Split(got, "\n")
+	if len(lines) != 2 {
+		t.Fatalf("got %q", got)
+	}
+	for _, l := range lines {
+		if n := len([]rune(l)); n > 23 {
+			t.Fatalf("偏った分け方: %q", got)
+		}
+	}
+}
+
+// 長い文を字幕に分けるときも、句読点や小さい仮名で始まる字幕を作らない。
+func TestSplitCueTextNoLeadingMark(t *testing.T) {
+	for _, text := range []string{
+		"道具を作るっていう話になると開発の人件費や機械の代金っていうのはどんなものがかかるかっていうのが想像つくかと思います。",
+		"新しい道具が出てくる前まではずっと人が担っていた、えっと、もともと人が担っていた作業として、えっと、やっぱりその、",
+	} {
+		for _, c := range splitCueText(text) {
+			if isCueMark([]rune(c)[0]) {
+				t.Fatalf("記号で始まる字幕: %q (%q)", c, splitCueText(text))
+			}
+		}
+	}
+}
+
+// 発言が読点から始まっても、字幕は読点から始めない。
+func TestSRTAddTrimsLeadingComma(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.srt")
+	w, err := CreateSRT(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Add(0, 2*time.Second, "、えっと、もともと"); err != nil {
+		t.Fatal(err)
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(path)
+	if strings.Contains(string(b), "\n、") {
+		t.Fatalf("読点で始まる字幕: %q", b)
+	}
+}
+
+// 読点に寄せても、長い方の行は半分 + srtLineSlack に収める。
+func TestWrapCueTextLimitsWidth(t *testing.T) {
+	for _, text := range []string{
+		"よくある話だと思うんですけど、これって本当にそうなのかなっていうところで、えっと、",
+		"試作品の確認を素早く何度も行うっていうところが、えっと、やっぱり大事な点としては、",
+	} {
+		total := textWidth(text)
+		for _, l := range strings.Split(wrapCueText(text), "\n") {
+			if textWidth(l) > max(srtLineWidth, (total+1)/2)+srtLineSlack {
+				t.Fatalf("幅が広すぎる行: %q (%q)", l, wrapCueText(text))
+			}
+		}
+	}
+}
+
+// 短い区間で複数の文を 1 枚にまとめても、SRT に書く字幕は 2 行以内にする。
+func TestSRTAddAtMostTwoLines(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "a.srt")
+	w, err := CreateSRT(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	texts := []string{
+		strings.Repeat("あ", 30) + "。" + strings.Repeat("い", 30) + "。",
+		"はい。" + strings.Repeat("う", 30) + "。そう。" + strings.Repeat("え", 20) + "。",
+		"Yes. " + strings.Repeat("word ", 12) + "No. " + strings.Repeat("text ", 12),
+	}
+	for i, text := range texts {
+		at := time.Duration(i) * time.Second
+		if err := w.Add(at, at+400*time.Millisecond, text); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := w.Close(); err != nil {
+		t.Fatal(err)
+	}
+	b, _ := os.ReadFile(path)
+	blocks := strings.Split(strings.TrimSpace(string(b)), "\n\n")
+	if len(blocks) != len(texts) {
+		t.Fatalf("字幕 %d 枚 (want %d): %q", len(blocks), len(texts), b)
+	}
+	for _, blk := range blocks {
+		if body := strings.Split(blk, "\n")[2:]; len(body) > 2 {
+			t.Fatalf("3 行以上の字幕: %q", blk)
+		}
+	}
+}
