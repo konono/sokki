@@ -36,6 +36,7 @@ Apple Silicon の Mac を推奨します（既定の音声認識が GPU (MPS) �
 - [GitHub Releases](https://github.com/konono/sokki/releases) のアーカイブを使う場合は Go も要りません。
 - 用意に必要なネット接続と空き容量（約 5 GB）は初回だけです。会議中の文字起こしはオフラインで動きます（自動要約は Claude との通信が必要）。
 - whisper.cpp・Qwen・Ollama・MCP を使う場合だけ、それぞれの準備が追加で必要です（[できることと、選ぶ構成](#できることと選ぶ構成)）。
+- 入る場所の一覧と片付け方は「[入る場所と片付け方](#install-locations)」にあります。
 
 ```sh
 brew install go uv                               # uv は音声認識用の Python を用意するのに使う
@@ -488,6 +489,27 @@ sokki setup            # 準備済みなら何もしない。--force で作り�
 - 逐次（ストリーミング）出力はありませんが、sokkiはVADで区切った区間ごとに認識するので、そのまま使えます。
 - `--final-strategy` を省略すると `whole`（区間全体を1回認識）になります。録音時と同じ経路での評価（下記「録音時と同じ経路で比べる」）で、
   `whole` は `hybrid` より CER が低く（3.59% 対 4.03%、有意差あり。長い発話を 12 秒ちょうどで区切っていたときの測定）、推論時間も約半分だったためです。`--final-strategy hybrid` も指定できます。
+
+<a id="install-locations"></a>
+
+### 入る場所と片付け方
+
+sokki 自身が書き込むのは下の表の場所だけです。管理者権限は使わず、PATH・レジストリ・サービス・ドライバーも変更しません。
+Go・uv・仮想オーディオデバイス（Loopback / BlackHole / VB-CABLE）・Claude Code はご自身で入れたもので、sokki は入れも消しもしません。
+
+| 中身 | macOS | Windows |
+|---|---|---|
+| sokki 本体 (`go install`) | `~/go/bin/sokki` | `%USERPROFILE%\go\bin\sokki.exe` |
+| Cohere の環境（Python 環境・依存・ffmpeg・モデル、約 5 GB） | `~/.local/share/sokki/cohere` | `%LOCALAPPDATA%\sokki\cohere` |
+| uv が取得した Python 3.12（Cohere の環境が参照する） | `~/.local/share/uv/python` | `%APPDATA%\uv\python` |
+| uv のダウンロードキャッシュ（約 1 GB） | `~/.cache/uv` | `%LOCALAPPDATA%\uv\cache` |
+| 設定ファイル（自分で作った場合だけ） | `~/.config/sokki/config.yaml` | `%USERPROFILE%\.config\sokki\config.yaml` |
+| 文字起こし・議事録 | 既定はカレントディレクトリの `transcripts/` | 同左 (`transcripts\`) |
+| セッションの記録（AI/MCP から起動したときだけ） | `~/.local/state/sokki/sessions` | `%USERPROFILE%\.local\state\sokki\sessions` |
+
+- uv の Python とキャッシュは uv の置き場所にあり、ほかの uv のプロジェクトと共有されます。**uv の Python を消すと Cohere の環境が動かなくなります**（`sokki setup --force` で作り直せます）。キャッシュは消しても動作に影響しません。
+- sokki を片付けるときは、Cohere の環境のフォルダーと sokki 本体を消します。uv も使わないなら `uv cache clean` と `uv python uninstall 3.12` を実行してから uv を削除します。
+  文字起こし・設定ファイル・セッションの記録は自動では消えないので、要らなければ手で消してください。
 
 自分で用意した Python とモデルを使う場合は、両方を**絶対パス**で指定します
 （YAMLでは `transcription.cohere_python` / `cohere_model`）。指定した場合、sokki は環境を用意しません。
