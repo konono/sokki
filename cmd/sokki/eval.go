@@ -43,7 +43,7 @@ score は sokki 外のツール (Python 製モデル等) が出した認識結�
 ({"id","hyp","audio_sec","proc_sec","error"} の JSONL) を run と同じ規則で採点し、
 report で比較できる形式で書き出します。データセットの全発話が揃っている必要があります。
 
-データの用意は README「認識精度の比較 (sokki eval)」を参照してください。
+データの用意は docs/eval.md「認識精度の比較 (sokki eval)」を参照してください。
 `
 
 // evalCommands は `sokki eval <名前>` のサブコマンド (`sokki help eval <名前>` もこれを見る)。

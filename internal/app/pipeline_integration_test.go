@@ -176,7 +176,7 @@ func synth(t *testing.T, text string) []int16 {
 // それぞれの区間が正しい言語で出力されることを確認する。
 //
 // 制限: 言語判定は VAD の確定区間ごとに行われる。無音を挟まず
-// 同一区間内で言語が切り替わる場合は保証されない (README に明記)。
+// 同一区間内で言語が切り替わる場合は保証されない (docs/usage.md「日本語と英語が混ざる会議」に明記)。
 func TestIntegrationMixedLanguageAutoPerSegment(t *testing.T) {
 	if os.Getenv("MEETSCRIBE_E2E") != "1" {
 		t.Skip("MEETSCRIBE_E2E=1 のときだけ実行する")

@@ -198,6 +198,6 @@ func (c Config) ResolveModel() (string, error) {
 	b.WriteString("      - コマンド:     --model /path/to/ggml-model.bin\n")
 	b.WriteString("      - 上記の既定の場所のいずれかにファイルを置く\n")
 	b.WriteString("      モデルを持っていない場合は無料で入手できます\n")
-	b.WriteString("      (README「モデルを持っていない場合」を参照)")
+	b.WriteString("      (docs/backends.md「モデルを持っていない場合」を参照)")
 	return "", fmt.Errorf("%s", b.String())
 }
