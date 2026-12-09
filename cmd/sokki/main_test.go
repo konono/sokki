@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"runtime"
 	"strings"
 	"sync"
@@ -731,6 +732,10 @@ func TestEverySubcommandHasHelp(t *testing.T) {
 		out, code := runSokki(t, bin, home, args...)
 		if code != 0 || !strings.Contains(out, want) || !strings.Contains(out, "使い方") {
 			t.Errorf("args=%q exit=%d output:\n%s", args, code, out)
+		}
+		// 2 文字以上のオプションは --name で表示する。
+		if m := regexp.MustCompile(`(?m)^  -[A-Za-z][-A-Za-z]+`).FindString(out); m != "" {
+			t.Errorf("args=%q で 1 つのハイフンのオプション %q が表示された", args, m)
 		}
 	}
 	// 全てのサブコマンドが一覧に載っている。

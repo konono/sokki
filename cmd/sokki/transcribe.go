@@ -52,7 +52,7 @@ func runTranscribe(args []string) int {
 
 オプション:
 `)
-		fs.PrintDefaults()
+		printFlags(fs)
 	}
 	if err := fs.Parse(args); err != nil {
 		if err == flag.ErrHelp {

@@ -111,7 +111,7 @@ func runEvalRun(args []string) int {
 	fs.StringVar(&cfg.FFmpegBin, "ffmpeg", cfg.FFmpegBin, "ffmpeg の実行ファイル")
 	fs.Usage = func() {
 		fmt.Fprint(os.Stderr, evalUsage+"\nrun のオプション:\n")
-		fs.PrintDefaults()
+		printFlags(fs)
 	}
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -309,7 +309,7 @@ func runEvalReport(args []string) int {
 
 オプション:
 `)
-		fs.PrintDefaults()
+		printFlags(fs)
 	}
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -378,7 +378,7 @@ HYP.jsonl は 1 行 1 発話の {"id","hyp","audio_sec","proc_sec","error"}。
 
 オプション:
 `)
-		fs.PrintDefaults()
+		printFlags(fs)
 	}
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {

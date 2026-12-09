@@ -46,7 +46,7 @@ AI クライアントの MCP 設定から起動します。音声デバイスは
 
 オプション:
 `)
-		fs.PrintDefaults()
+		printFlags(fs)
 	}
 	// ExitOnError にしない (runList と同じ理由)。
 	if code, done := parseSubcommandFlags(fs, args); done {

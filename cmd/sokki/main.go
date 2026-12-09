@@ -152,7 +152,7 @@ func newRootFlagSet(cfg *config.Config, o *rootOptions) *flag.FlagSet {
 		"暫定表示を更新する間隔")
 	fs.Usage = func() {
 		fmt.Fprint(fs.Output(), rootUsage)
-		fs.PrintDefaults()
+		printFlags(fs)
 	}
 	return fs
 }
@@ -289,7 +289,7 @@ uv があれば uv で Python を用意します。無ければ python3.12 を�
   sokki setup [--force]
 
 `)
-		fs.PrintDefaults()
+		printFlags(fs)
 	}
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -340,7 +340,7 @@ func runProfiles(args []string) int {
 
 オプション:
 `)
-		fs.PrintDefaults()
+		printFlags(fs)
 	}
 	if err := fs.Parse(args); err != nil {
 		if errors.Is(err, flag.ErrHelp) {
@@ -450,7 +450,7 @@ func runList(args []string) int {
 
 オプション:
 `)
-		fs.PrintDefaults()
+		printFlags(fs)
 	}
 	// ExitOnError にしない: `sokki help list extra` が説明の表示後に終了コード 2 を返せるように、
 	// --help でもここから戻る。
