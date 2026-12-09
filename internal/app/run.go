@@ -6,8 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"os"
+	"os/signal"
 	"sync"
 	"sync/atomic"
+	"syscall"
 	"time"
 
 	"github.com/konono/sokki/internal/audio"
@@ -222,6 +225,18 @@ func Run(ctx context.Context, cfg config.Config, con *ui.Console) error {
 
 	runCtx, cancelRun := context.WithCancel(ctx)
 	defer cancelRun()
+
+	// 終了の合図を受けたら、残りの処理を待たずにすぐ知らせる。
+	// 終了処理中の Ctrl-C にも応える (終了処理は中断しない)。
+	sigs := make(chan os.Signal, 8)
+	signal.Notify(sigs, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(sigs)
+	shutdownDone := make(chan struct{})
+	defer close(shutdownDone)
+	go announceShutdown(runCtx.Done(), sigs, shutdownDone, shutdownReminderGap, func(msg string) {
+		v.ClearInterim()
+		con.Info("%s", msg)
+	})
 	go func() {
 		select {
 		case <-stopAI.Done(): // AI からの停止依頼
