@@ -217,9 +217,12 @@ brew install go                # ffmpeg は sokki setup が用意する。Homebr
 
 # 新機能を含むsokkiのチェックアウトへ移動してから実行
 make build                     # bin/sokki を作る。Go依存はgo.mod/go.sumに従って取得
-./bin/sokki --help
+./bin/sokki --help              # 使い方とサブコマンドの一覧
 ./bin/sokki list
 ```
+
+各サブコマンドの使い方は `sokki <サブコマンド> --help`（または `sokki help <サブコマンド>`）で表示します。
+存在しないサブコマンドを指定した場合は、録音を始めずに使い方を表示して終了します。
 
 システム設定 → プライバシーとセキュリティ → マイクで、実行元のターミナルアプリを許可します。
 MCPから使う場合も、実際に録音paneを開くターミナルで許可が必要です。

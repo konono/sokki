@@ -709,3 +709,125 @@ func skipWithoutMux(t *testing.T) {
 		t.Skip("Zellij / tmux と panecom を使う MCP 連携は Windows では対象外")
 	}
 }
+
+// どのサブコマンドも --help で説明を表示して正常終了する (設定ファイルが壊れていても)。
+func TestEverySubcommandHasHelp(t *testing.T) {
+	bin := buildSokki(t)
+	home := homeWithBrokenConfig(t)
+	cases := map[string][]string{
+		"sokki":             {"--help"},
+		"sokki list":        {"list", "--help"},
+		"sokki version":     {"version", "--help"},
+		"sokki profiles":    {"profiles", "--help"},
+		"sokki mcp":         {"mcp", "--help"},
+		"sokki eval":        {"eval", "--help"},
+		"sokki eval run":    {"eval", "run", "--help"},
+		"sokki eval report": {"eval", "report", "--help"},
+		"sokki eval score":  {"eval", "score", "--help"},
+		"sokki setup":       {"setup", "--help"},
+		"sokki transcribe":  {"transcribe", "--help"},
+	}
+	for want, args := range cases {
+		out, code := runSokki(t, bin, home, args...)
+		if code != 0 || !strings.Contains(out, want) || !strings.Contains(out, "使い方") {
+			t.Errorf("args=%q exit=%d output:\n%s", args, code, out)
+		}
+	}
+	// 全てのサブコマンドが一覧に載っている。
+	out, _ := runSokki(t, bin, home, "--help")
+	for name := range subcommands {
+		if !strings.Contains(out, "\n  sokki "+name+" ") {
+			t.Errorf("ヘルプの一覧に %s が無い:\n%s", name, out)
+		}
+	}
+}
+
+// `sokki help [サブコマンド]` は全体またはサブコマンドの説明を表示する。
+func TestHelpSubcommand(t *testing.T) {
+	bin := buildSokki(t)
+	home := homeWithBrokenConfig(t)
+	for args, want := range map[string]string{
+		"help":            "サブコマンド:",
+		"help help":       "サブコマンド:",
+		"help transcribe": "sokki transcribe -",
+		"help version":    "sokki version -",
+		"help eval score": "sokki eval score -",
+	} {
+		out, code := runSokki(t, bin, home, strings.Fields(args)...)
+		if code != 0 || !strings.Contains(out, want) {
+			t.Errorf("args=%q exit=%d output:\n%s", args, code, out)
+		}
+	}
+}
+
+// 存在しないサブコマンドでは録音を始めず、使い方を表示して終了コード 2 で終わる。
+func TestUnknownSubcommandShowsHelp(t *testing.T) {
+	bin := buildSokki(t)
+	home := homeWithBrokenConfig(t) // 録音に進めば設定エラーになるので区別できる
+	for args, want := range map[string]string{
+		"transcibe a.mp4":             "不明なサブコマンドです: transcibe",
+		"help nope":                   "不明なサブコマンドです: nope",
+		"--device X transcribe a.mp4": "オプションより前に書いてください",
+	} {
+		out, code := runSokki(t, bin, home, strings.Fields(args)...)
+		if code != 2 || !strings.Contains(out, want) || !strings.Contains(out, "サブコマンド:") {
+			t.Errorf("args=%q exit=%d output:\n%s", args, code, out)
+		}
+	}
+}
+
+// version に余計な引数を付けたら、使い方を表示して失敗する。
+func TestVersionRejectsExtraArgs(t *testing.T) {
+	bin := buildSokki(t)
+	out, code := runSokki(t, bin, t.TempDir(), "version", "extra")
+	if code != 1 || !strings.Contains(out, "使い方") {
+		t.Errorf("exit=%d output:\n%s", code, out)
+	}
+}
+
+// `sokki help <サブコマンド>` の後ろの引数は実行に渡さない
+// (help transcribe <ファイル> で文字起こしを始めない)。
+func TestHelpRejectsExtraArgs(t *testing.T) {
+	bin := buildSokki(t)
+	home := homeWithBrokenConfig(t) // 処理に進めば設定エラーになる
+	media := filepath.Join(t.TempDir(), "a.wav")
+	if err := os.WriteFile(media, []byte("RIFF"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"help", "transcribe", media},
+		{"help", "transcribe", "--out", t.TempDir(), media},
+		{"help", "eval", "score", "--hyp", media},
+		{"help", "eval", media},
+		{"help", "version", "extra"},
+		{"help", "list", "extra"},
+		{"help", "mcp", "extra"},
+		{"help", "setup", "extra"},
+		{"help", "profiles", "extra"},
+		{"help", "eval", "run", "extra"},
+	} {
+		out, code := runSokki(t, bin, home, args...)
+		if code != 2 || !strings.Contains(out, "余分な引数があります") || !strings.Contains(out, "使い方") {
+			t.Errorf("args=%q exit=%d output:\n%s", args, code, out)
+		}
+		// 処理を始めると出る行 (ヘルプの文面には無い)。
+		if strings.Contains(out, "認識 backend :") || strings.Contains(out, "保存先       :") || strings.Contains(out, "入力を開けません") {
+			t.Errorf("args=%q で処理に進んだ:\n%s", args, out)
+		}
+	}
+	// 処理に進んでいれば作られる保存先の記録が無い。
+	if _, err := os.Stat(filepath.Join(home, "transcripts")); err == nil {
+		t.Errorf("help で保存先が作られた")
+	}
+}
+
+// list と mcp のフラグの誤りは、これまでどおり終了コード 2。
+func TestListAndMCPBadFlagExitCode(t *testing.T) {
+	bin := buildSokki(t)
+	for _, args := range [][]string{{"list", "--no-such-flag"}, {"mcp", "--no-such-flag"}} {
+		out, code := runSokki(t, bin, t.TempDir(), args...)
+		if code != 2 || !strings.Contains(out, "使い方") {
+			t.Errorf("args=%q exit=%d output:\n%s", args, code, out)
+		}
+	}
+}
