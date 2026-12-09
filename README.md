@@ -152,6 +152,13 @@ macOS（Darwin `arm64` / `amd64`、tar.gz）または Windows（`amd64`、zip）
 アーカイブには `sokki`（Windows は `sokki.exe`）が直下に入り、展開後は `./sokki --version` で確認します。
 `checksums.txt` で取得ファイルのSHA-256を照合できます。
 
+新しい版が出たら `sokki update` で更新できます（`go install` 版・Release 版のどちらでも）。
+GitHub Releases の最新版を調べ、今の版より新しければ、この OS・CPU 向けの配布物を `checksums.txt` で照合してから
+実行ファイルを入れ替えます。設定ファイルと Cohere の環境には触れません。
+`sokki update --check` は新しい版があるかを確認するだけです。
+書き込めない場所（管理者権限が必要な場所など）に置いた実行ファイルは入れ替えられないので、
+書き込める利用者で実行するか、Releases から取得して手で置き換えてください。
+
 開発チェックアウトからは `make build` で `./bin/sokki` を作ります。
 以下の本文にある `./bin/sokki` はこの開発ビルドの表記です。
 `go install` 版を使う場合は `sokki`、Release展開先では `./sokki` に読み替えてください。
