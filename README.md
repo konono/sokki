@@ -25,6 +25,9 @@ export PATH="$PATH:$(go env GOPATH)/bin"         # go install の置き場所 (~
 sokki                                            # 初回は音声認識の環境を用意するか確認されます
 ```
 
+日本語の会議はそのまま `sokki`（または `sokki --profile ja`）、英語の会議を日本語に訳しながら記録するなら
+`sokki --profile en` です。どちらも組み込みの profile で、設定ファイルは要りません。
+
 `export PATH=...` の行は、次回以降のターミナルでも有効になるよう `~/.zshrc` にも追記してください。
 
 1. **会議アプリの音を仮想オーディオデバイスに流す設定**が必要です（[Loopback](#audio-setup) または [BlackHole 2ch](#blackhole-2ch-を使う無料)）。
@@ -51,7 +54,7 @@ sokki                                            # 初回は音声認識の環�
 | 文字起こしだけ使う | `--auto-summary=false --translate ""` | LLM用ツール不要 | 上の音声認識をどちらか準備 |
 | Claudeで会議ボード・議事録を自動更新 | `--llm-provider claude`（既定） | Claude Code CLI、利用可能な認証・契約、ネット接続 | [Claude](#setup-claude) |
 | ローカルLLMで自動要約を試す | `--llm-provider ollama --llm-model MODEL` | 起動済みOllama、取得済みローカルLLM | [Ollama](#setup-ollama) |
-| 英語会議を日本語にライブ翻訳 | `--backend whisper --lang en --translate en-ja` | Whisper一式と、共通設定で選ぶClaudeまたはOllama | [翻訳](#setup-translation) |
+| 英語会議を日本語にライブ翻訳 | `--profile en`（= `--lang en --translate en-ja`） | 共通設定で選ぶClaudeまたはOllama（音声認識は既定の Cohere。whisper も可） | [翻訳](#setup-translation) |
 | AIに録音開始・停止や議事録参照を頼む | `sokki mcp` | MCP対応クライアント、panecom、Zellijまたはtmux | [MCP](#setup-mcp) |
 
 全録音構成で **macOS・ffmpeg・入力デバイス・マイク権限** が必要です。
@@ -223,10 +226,16 @@ Superwhisperの `models/` 配下にあるCoreML形式は対象外です。
 
 ### 名前付きprofileを選ぶ
 
-会議の用途ごとの設定は、`~/.config/sokki/config.yaml` のトップレベルに
-単数形の `profile:` マップとして書き、`--profile NAME` で選びます。
-profileは組込presetではなく利用者が編集する設定です。共通rootの設定に、
-選んだprofileで**明示したfieldだけ**を重ねます。profile未指定ならrootだけを使います。
+`--profile NAME` で用途ごとの設定を選びます。sokki には次の 2 つが組み込まれていて、設定ファイルが無くても使えます。
+
+| profile | 内容 |
+|---|---|
+| `ja` | Cohere で日本語を文字起こし（既定と同じ。共通rootで backend や翻訳を変えていても Cohere の日本語に戻す） |
+| `en` | Cohere で英語を文字起こしし、日本語に翻訳（`--lang en --translate en-ja`） |
+
+自分用の profile は `~/.config/sokki/config.yaml` のトップレベルに単数形の `profile:` マップとして書きます。
+組み込みと同じ名前（`ja` / `en`）を書くと、組み込みの代わりにそちらを使います。
+共通rootの設定に、選んだprofileで**明示したfieldだけ**を重ねます。profile未指定ならrootだけを使います。
 
 ```sh
 mkdir -p "$HOME/.config/sokki"
@@ -247,10 +256,10 @@ transcription-only（英語の原文だけ）をまとめています。
 選んだ構成に必要なWhisper/Claude等は別途導入します。sokkiは依存・モデルを自動取得しません。
 
 `--profile` は通常の録音起動に付けます。`sokki profiles [--config FILE]` は一覧専用で、
-モデル・音声デバイス・ネットワークを開きません。設定ファイルが無ければ
-作成先を案内して正常終了し、明示指定したファイルの欠落・読取不能・不正内容はエラーになります。
+モデル・音声デバイス・ネットワークを開きません。組み込みの profile は出どころが `(組み込み)` と表示されます。
+明示指定したファイルの欠落・読取不能・不正内容はエラーになります。
 profile名は英数字で始まる英数字・`-`・`_` のみです。空名やパス指定は使えません。
-指定したprofileがファイル内に無い場合は起動前にエラーになります。
+指定したprofileがファイルにも組み込みにも無い場合は起動前にエラーになります。
 `--config FILE --profile NAME` はそのFILE内のprofileを選びます。
 優先順位は**明示CLI > 選択profileの明示field > 共通root > 既定値**です。
 同じ階層に`llm`と旧`summary.provider/model/ollama_url`があれば対応する`llm`が優先し、
@@ -943,9 +952,15 @@ transcription:
 
 ### 英語会議を日本語へライブ翻訳する (明示選択)
 
-Whisper で英語を認識し、保存された確定原文だけを、共通設定で選んだ Claude または既存のローカル Ollama に渡します。Claude CLI の認証、または Ollama server とモデルは事前に利用者が用意してください。sokki は daemon 起動やモデル取得をしません。Qwen ASR はこの英語翻訳モードでは使えません。既存 YAML が Qwen に切り替わっている場合は、Whisper 用 `--model` も明示してください。
+英語を認識し（既定の Cohere、または Whisper）、保存された確定原文だけを、共通設定で選んだ Claude または既存のローカル Ollama に渡します。Claude CLI の認証、または Ollama server とモデルは事前に利用者が用意してください。sokki は daemon 起動やモデル取得をしません。Qwen ASR はこの英語翻訳モードでは使えません。
 
-[Whisper](#setup-whisper)と[Claude](#setup-claude)の準備後、Claudeで使う場合:
+[Claude](#setup-claude)の準備後、組み込みの `en` profile で始められます:
+
+```sh
+sokki --profile en      # = sokki --lang en --translate en-ja (音声認識は Cohere)
+```
+
+Whisper で認識する場合:
 
 ```sh
 ./bin/sokki --backend whisper --lang en \
@@ -967,7 +982,7 @@ ollama list
 
 両例とも既存設定に従って自動要約も動き、同じLLMを使います。翻訳だけなら `--auto-summary=false` を追加します。
 
-設定ファイルなら `transcription.backend: whisper`、`transcription.language: en` と、`translation.mode: en-ja`、`llm.provider: ollama`、`llm.model: gemma4:e4b` を指定します。優先順位は明示CLI > 選択profile > 共通root > 既定値です。既定の翻訳は無効で、無効時には翻訳用 Ollama へ一切アクセスしません。戻す場合は `--translate ""`、または選択profileの `translation.mode: ""` でrootからの継承も含めて無効化します（profileなしならrootに設定）。要約と翻訳のprovider/modelは共通です。Ollama指定時は有効な要約も同じモデルを使います。翻訳だけを止めても共通設定は残ります。既存の `--summary-provider/model/ollama-url` と `summary.provider/model/ollama_url` は共通設定の別名として維持します。CLIの新旧同時指定は同じ項目ごとにエラーです。同じ階層では `llm.*` が対応する `summary.*` より優先し、`llm.model: ""` は旧モデル値を明示的に消します。`summary.command` は翻訳有効時には使えません。
+設定ファイルなら `transcription.language: en` と、`translation.mode: en-ja`、`llm.provider: ollama`、`llm.model: gemma4:e4b` を指定します。優先順位は明示CLI > 選択profile > 共通root > 既定値です。既定の翻訳は無効で、無効時には翻訳用 Ollama へ一切アクセスしません。戻す場合は `--translate ""`、または選択profileの `translation.mode: ""` でrootからの継承も含めて無効化します（profileなしならrootに設定）。要約と翻訳のprovider/modelは共通です。Ollama指定時は有効な要約も同じモデルを使います。翻訳だけを止めても共通設定は残ります。既存の `--summary-provider/model/ollama-url` と `summary.provider/model/ollama_url` は共通設定の別名として維持します。CLIの新旧同時指定は同じ項目ごとにエラーです。同じ階層では `llm.*` が対応する `summary.*` より優先し、`llm.model: ""` は旧モデル値を明示的に消します。`summary.command` は翻訳有効時には使えません。
 
 原文は従来どおり `<会議>.txt` と IPC に保存されます。翻訳on時は日本語を主表示し、`EN:` に確定原文を併記します。別の `<会議>.ja.txt` に現在の訳と状態、`<会議>.translation.jsonl` にunit/versionの更新履歴を残します。確定原文1行で訳を開始し、次の確定行が最初の行の受領から15秒以内なら2行をまとめて訳し直します。2行目がなければ15秒または終了時にそのunitを閉じます。15秒は原文をまとめる期限で、訳が完成する期限ではありません。先行2原文は文脈だけに使い、訳す対象には含めません。
 

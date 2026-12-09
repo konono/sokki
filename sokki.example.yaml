@@ -11,7 +11,8 @@
 #   ./bin/sokki --config /path/to/config.yaml
 #
 # 優先順位: 明示CLI > 選択profileの明示field > 共通root > 既定値
-#   ./bin/sokki --profile english
+#   ./bin/sokki --profile en      # 組み込み: 英語 → 日本語訳 (Cohere)
+#   ./bin/sokki --profile ja      # 組み込み: 日本語 (Cohere)
 #   ./bin/sokki --config /path/to/config.yaml --profile english
 #
 # 次はすべてエラーになります (設定ミスを黙って無視しないため):
@@ -125,7 +126,8 @@ summary:
 #   provider: ollama
 #   model: gemma4:e4b
 #   ollama_url: http://127.0.0.1:11434
-# 併せて transcription.backend: whisper / language: en を指定する。
+# 併せて transcription.language: en を指定する (backend は cohere か whisper)。
+# 組み込みの profile en (sokki --profile en) は、この組み合わせを Cohere で使う。
 # 既存 Ollama daemon/model は利用者が別途用意する。自動取得しない。
 
 output:
@@ -136,6 +138,7 @@ output:
 # 用途別の差分はトップレベルの単数 profile: にまとめる。
 # 書いていないfieldは共通rootを継承する。profileの入れ子は不可。
 # profileを選ばず起動した場合は上の共通rootのみを使う。
+# ja / en は sokki に組み込み済み (同じ名前をここに書くとこちらが優先)。
 profile:
   japanese:
     transcription:

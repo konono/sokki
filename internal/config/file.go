@@ -124,7 +124,11 @@ func Load(path string, explicit bool) (*File, error) {
 		}
 		return nil, fmt.Errorf("設定ファイルを開けません (%s): %w", path, err)
 	}
+	return parse(path, raw)
+}
 
+// parse は設定 (YAML 1 文書) を厳格に解釈して検証する。path はエラー表示用。
+func parse(path string, raw []byte) (*File, error) {
 	// 値なし (例: `device:`) は UnmarshalYAML が呼ばれず「未指定」と
 	// 区別できないため、生のノードを見て先に弾く。
 	if err := rejectExplicitNulls(path, raw); err != nil {

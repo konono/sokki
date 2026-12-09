@@ -1,0 +1,18 @@
+# sokki に組み込みの profile。設定ファイルに同じ名前の profile があればそちらを使う。
+profile:
+  # 日本語 (既定と同じ。設定ファイルの共通 root で backend や翻訳を変えていても Cohere の日本語にする)
+  ja:
+    transcription:
+      backend: cohere
+      language: ja
+      model: ""  # root の whisper モデル指定を引き継がない (en も同じ)
+    translation:
+      mode: ""
+  # 英語を認識し、日本語に訳す
+  en:
+    transcription:
+      backend: cohere
+      language: en
+      model: ""
+    translation:
+      mode: en-ja
