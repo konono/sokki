@@ -11,7 +11,8 @@
 #   ./bin/sokki --config /path/to/config.yaml
 #
 # 優先順位: 明示CLI > 選択profileの明示field > 共通root > 既定値
-#   ./bin/sokki --profile english
+#   ./bin/sokki --profile en      # 組み込み: 英語 → 日本語訳 (Cohere)
+#   ./bin/sokki --profile ja      # 組み込み: 日本語 (Cohere)
 #   ./bin/sokki --config /path/to/config.yaml --profile english
 #
 # 次はすべてエラーになります (設定ミスを黙って無視しないため):
@@ -34,8 +35,9 @@ capture:
   device: "Conference Output"
 
 transcription:
-  # 既定は whisper。Qwen を明示選択する場合は qwen、Cohere Transcribe 2 (試験的) は cohere にする。
-  backend: whisper
+  # 既定は cohere (Cohere Transcribe 2。初回起動時か sokki setup で環境を用意する)。
+  # whisper.cpp を使う場合は whisper、Qwen3-ASR は qwen にする。
+  # backend: cohere
 
   # hybrid: 全体と分割/C7を合流。whole: 全体を1回だけ認識。
   # 省略すると backend に合わせて選ぶ (cohere は whole、それ以外は hybrid)。
@@ -47,8 +49,9 @@ transcription:
   # qwen_python: "/Users/you/.venvs/sokki-qwen/bin/python"
   # qwen_model: "/Users/you/models/Qwen3-ASR-1.7B-bf16"
 
-  # Cohere Transcribe 2 (試験的) を使う場合のみ、隔離 Python とローカルモデルを絶対パスで指定する。
-  # language は ja / en。README「Cohere Transcribe 2で文字起こしする準備」参照。
+  # Cohere を自分で用意した隔離 Python とローカルモデルで使う場合のみ、両方を絶対パスで指定する
+  # (省略時は sokki setup が用意した環境を使う)。language は ja / en。
+  # README「Cohere Transcribe 2で文字起こしする準備」参照。
   # cohere_python: "/Users/you/.venvs/sokki-cohere/bin/python"
   # cohere_model: "/Users/you/models/cohere-transcribe-2.0"
 
@@ -123,7 +126,8 @@ summary:
 #   provider: ollama
 #   model: gemma4:e4b
 #   ollama_url: http://127.0.0.1:11434
-# 併せて transcription.backend: whisper / language: en を指定する。
+# 併せて transcription.language: en を指定する (backend は cohere か whisper)。
+# 組み込みの profile en (sokki --profile en) は、この組み合わせを Cohere で使う。
 # 既存 Ollama daemon/model は利用者が別途用意する。自動取得しない。
 
 output:
@@ -134,6 +138,7 @@ output:
 # 用途別の差分はトップレベルの単数 profile: にまとめる。
 # 書いていないfieldは共通rootを継承する。profileの入れ子は不可。
 # profileを選ばず起動した場合は上の共通rootのみを使う。
+# ja / en は sokki に組み込み済み (同じ名前をここに書くとこちらが優先)。
 profile:
   japanese:
     transcription:

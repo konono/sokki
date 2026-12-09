@@ -166,6 +166,14 @@ func evalRun(fleurs, split, manifest, out, label string, limit, long int, seed u
 	if limit > 0 && limit < len(items) {
 		items = items[:limit]
 	}
+	// Python とモデルを指定しなければ、録音時と同じく sokki setup で用意した環境を使う。
+	if env, managed, err := app.UseManagedCohere(&cfg); err != nil {
+		return err
+	} else if managed {
+		if err := env.Check(); err != nil {
+			return fmt.Errorf("%v\n対処: sokki setup を実行するか、--cohere-python と --cohere-model を指定してください", err)
+		}
+	}
 	if err := cfg.ValidateRecognition(); err != nil {
 		return err
 	}
@@ -201,6 +209,7 @@ func evalRun(fleurs, split, manifest, out, label string, limit, long int, seed u
 		}
 	}
 
+	app.ResolveFFmpeg(&cfg)
 	if _, err := exec.LookPath(cfg.FFmpegBin); err != nil {
 		return fmt.Errorf("ffmpeg が見つかりません (%s): %w", cfg.FFmpegBin, err)
 	}

@@ -30,7 +30,9 @@ func TestFinalStrategyDefaultsByBackend(t *testing.T) {
 		name, yaml, profile, want string
 		args                      []string
 	}{
-		{name: "whisper default", want: FinalHybrid},
+		{name: "default is cohere", want: FinalWhole},
+		{name: "whisper flag", args: []string{"--backend", "whisper"}, want: FinalHybrid},
+		{name: "whisper yaml", yaml: "transcription:\n  backend: whisper\n", want: FinalHybrid},
 		{name: "cohere flag", args: []string{"--backend", "cohere"}, want: FinalWhole},
 		{name: "cohere yaml", yaml: "transcription:\n  backend: cohere\n", want: FinalWhole},
 		{name: "cohere profile", yaml: "profile:\n  c:\n    transcription:\n      backend: cohere\n", profile: "c", want: FinalWhole},

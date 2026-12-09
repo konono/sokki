@@ -135,10 +135,12 @@ func Default() Config {
 		SummaryMaxWait:  180 * time.Second,
 		SummaryMaxChars: 2000,
 		ServerBin:       "whisper-server",
-		Backend:         "whisper",
-		FinalStrategy:   "hybrid",
-		FFmpegBin:       "ffmpeg",
-		Threads:         threads,
+		// 既定の音声認識は Cohere Transcribe 2 (sokki setup で用意する)。
+		// 確定処理は Cohere に合った whole (DefaultFinalStrategy)。
+		Backend:       BackendCohere,
+		FinalStrategy: DefaultFinalStrategy(BackendCohere),
+		FFmpegBin:     "ffmpeg",
+		Threads:       threads,
 	}
 }
 

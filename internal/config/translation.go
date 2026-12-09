@@ -13,8 +13,8 @@ func (c Config) ValidateTranslation() error {
 	if c.TranslateMode != "en-ja" {
 		return fmt.Errorf("翻訳モード %q は未対応です (en-ja のみ)", c.TranslateMode)
 	}
-	if c.Backend != BackendWhisper || c.Language != "en" {
-		return fmt.Errorf("en-ja 翻訳は --backend whisper --lang en の確定原文が必要です")
+	if c.Backend != BackendCohere && c.Backend != BackendWhisper || c.Language != "en" {
+		return fmt.Errorf("en-ja 翻訳は英語 (--lang en) の確定原文が必要です (backend は cohere か whisper)")
 	}
 	if c.SummaryProvider == "ollama" && strings.TrimSpace(c.SummaryModel) == "" {
 		return fmt.Errorf("Ollama には --llm-model が必要です")

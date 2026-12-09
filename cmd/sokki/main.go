@@ -1,12 +1,14 @@
 // Command sokki は Loopback の会議音声をローカルで日本語文字起こしする。
 //
-// 音声は avfoundation (ffmpeg) から取り込み、推論はローカルの
-// whisper.cpp (whisper-server) を外部プロセスとして使う。
+// 音声は avfoundation (ffmpeg) から取り込み、推論はローカルの音声認識
+// (既定は Cohere Transcribe 2 の Python worker、ほかに whisper.cpp / Qwen3-ASR) を
+// 外部プロセスとして使う。
 // 自動要約が有効な場合、確定テキストは設定した AI プロバイダーへ送る。
 package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"os/signal"
@@ -17,6 +19,7 @@ import (
 
 	"github.com/konono/sokki/internal/app"
 	"github.com/konono/sokki/internal/audio"
+	"github.com/konono/sokki/internal/cohere"
 	"github.com/konono/sokki/internal/config"
 	"github.com/konono/sokki/internal/session"
 	"github.com/konono/sokki/internal/ui"
@@ -48,6 +51,10 @@ func main() {
 	// `sokki eval` は正解付き音声で backend を採点する (設定ファイル・音声デバイスは使わない)。
 	if len(os.Args) > 1 && os.Args[1] == "eval" {
 		os.Exit(runEval(os.Args[2:]))
+	}
+	// `sokki setup` は既定の音声認識 (Cohere) の Python 環境とモデルを用意する。
+	if len(os.Args) > 1 && os.Args[1] == "setup" {
+		os.Exit(runSetup(os.Args[2:]))
 	}
 
 	defaults := config.Default()
@@ -122,6 +129,7 @@ func main() {
   sokki profiles [--config FILE]         # 設定ファイル内のprofile一覧
   sokki mcp                              # AI (MCP) 用の stdio サーバー
   sokki eval run|report                  # 正解付き音声で認識精度を比較
+  sokki setup                            # 音声認識 (Cohere) の環境を用意する
 
 例:
   sokki                                  # 設定したデバイスから文字起こし
@@ -200,10 +208,71 @@ func main() {
 	if file != nil && configPath != "" {
 		con.Info("設定ファイル : %s", configPath)
 	}
+	// 既定の Cohere 環境が無ければ、端末で手動起動したときだけ確認して用意する
+	// (AI から起動された場合は応答する人がいないので、案内して終了する)。
+	interactive := !cfg.EnableAI && isTerminal(os.Stdin) && isTerminal(os.Stderr)
+	if err := app.EnsureCohere(ctx, &cfg, os.Stdin, os.Stderr, interactive); err != nil {
+		recordStartupFailure(cfg, err)
+		fmt.Fprintf(os.Stderr, "エラー: %v\n", err)
+		os.Exit(1)
+	}
+	app.ResolveFFmpeg(&cfg)
 	if err := app.Run(ctx, cfg, con); err != nil {
 		fmt.Fprintf(os.Stderr, "\nエラー: %v\n", err)
 		os.Exit(1)
 	}
+}
+
+// runSetup は sokki が管理する Cohere 環境を用意する (準備済みなら何もしない)。
+func runSetup(args []string) int {
+	fs := flag.NewFlagSet("sokki setup", flag.ContinueOnError)
+	force := fs.Bool("force", false, "準備済みでも作り直す (モデルは取得済みの分を使う)")
+	fs.Usage = func() {
+		fmt.Fprint(os.Stderr, `sokki setup - 既定の音声認識 (Cohere Transcribe 2) の環境を用意する
+
+Python 3.12 の隔離環境 (約 1 GB) とモデル (約 4 GB) を ~/.local/share/sokki/cohere
+($XDG_DATA_HOME があればその下) に用意し、モデルを読み込めることを確かめます。
+uv があれば uv で Python を用意します。無ければ python3.12 を使います。
+
+使い方:
+  sokki setup [--force]
+
+`)
+		fs.PrintDefaults()
+	}
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 1
+	}
+	if fs.NArg() != 0 {
+		fs.Usage()
+		return 1
+	}
+	env, err := cohere.DefaultEnv()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "エラー: %v\n", err)
+		return 1
+	}
+	if !*force && env.Check() == nil {
+		fmt.Printf("Cohere の環境は準備済みです: %s\n", env.Dir)
+		return 0
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := env.Setup(ctx, os.Stdout); err != nil {
+		fmt.Fprintf(os.Stderr, "エラー: %v\n", err)
+		return 1
+	}
+	return 0
+}
+
+// isTerminal は f が端末かを返す。/dev/null も文字デバイスなので、モードではなく
+// 端末としての問い合わせ (端末サイズの取得) が成功するかで判定する。
+func isTerminal(f *os.File) bool {
+	_, _, ok := ui.TermSizeOf(f.Fd())
+	return ok
 }
 
 // runProfiles is a read-only management command; it never loads a model or audio.
@@ -296,7 +365,9 @@ func loadConfigFile(explicitPath string) (*config.File, error) {
 // 音声のキャプチャは開始しない。設定ファイルもモデルも読まないため、
 // 設定が壊れていてもデバイス名を確認できる。
 func runList(args []string) int {
-	ffmpegBin := config.Default().FFmpegBin
+	def := config.Default()
+	app.ResolveFFmpeg(&def) // PATH に無ければ sokki setup の ffmpeg を使う
+	ffmpegBin := def.FFmpegBin
 
 	fs := flag.NewFlagSet("sokki list", flag.ExitOnError)
 	fs.StringVar(&ffmpegBin, "ffmpeg", ffmpegBin, "ffmpeg の実行ファイル")

@@ -30,6 +30,16 @@ func DefaultFinalStrategy(backend string) string {
 
 // ValidateRecognition はバックエンドと確定処理を、音声入力を開く前に検証する。
 func (c Config) ValidateRecognition() error {
+	return c.validateRecognition(true)
+}
+
+// ValidateRecognitionSettings は ValidateRecognition のうち、ファイルの有無を見ない検証だけを行う。
+// 環境を用意する前に、backend と両立しない指定 (--model など) を知らせるために使う。
+func (c Config) ValidateRecognitionSettings() error {
+	return c.validateRecognition(false)
+}
+
+func (c Config) validateRecognition(checkFiles bool) error {
 	if !slices.Contains([]string{BackendWhisper, BackendQwen, BackendCohere}, c.Backend) {
 		return fmt.Errorf("認識 backend が不正です: %q (whisper / qwen / cohere)", c.Backend)
 	}
@@ -42,13 +52,13 @@ func (c Config) ValidateRecognition() error {
 			name: "Qwen", python: c.QwenPython, model: c.QwenModel,
 			pythonFlag: "--qwen-python", modelFlag: "--qwen-model",
 			languages: []string{"ja"}, weightsLabel: "Qwen BF16 の model.safetensors",
-		})
+		}, checkFiles)
 	case BackendCohere:
 		return c.validatePythonWorker(pythonWorker{
 			name: "Cohere", python: c.CoherePython, model: c.CohereModel,
 			pythonFlag: "--cohere-python", modelFlag: "--cohere-model",
 			languages: []string{"ja", "en"}, weightsLabel: "Cohere の model.safetensors",
-		})
+		}, checkFiles)
 	}
 	return nil
 }
@@ -62,7 +72,7 @@ type pythonWorker struct {
 }
 
 // validatePythonWorker は隔離 Python とローカルモデルを使う backend の設定を検証する。
-func (c Config) validatePythonWorker(w pythonWorker) error {
+func (c Config) validatePythonWorker(w pythonWorker, checkFiles bool) error {
 	if !slices.Contains(w.languages, c.Language) {
 		return fmt.Errorf("%s backend は language=%s のみ対応します: %q",
 			w.name, strings.Join(w.languages, " / "), c.Language)
@@ -74,13 +84,16 @@ func (c Config) validatePythonWorker(w pythonWorker) error {
 		return fmt.Errorf("%s backend では --server-url を使用できません", w.name)
 	}
 	if c.Model != "" {
-		return fmt.Errorf("%s backend では --model ではなく %s を指定してください", w.name, w.modelFlag)
+		return fmt.Errorf("%s backend では --model ではなく %s を指定してください (whisper を使う場合は --backend whisper または transcription.backend: whisper)", w.name, w.modelFlag)
 	}
 	if w.python == "" || w.model == "" {
 		return fmt.Errorf("%s backend には %s と %s の明示指定が必要です", w.name, w.pythonFlag, w.modelFlag)
 	}
 	if !filepath.IsAbs(w.python) || !filepath.IsAbs(w.model) {
 		return fmt.Errorf("%s の Python とモデルは絶対パスで指定してください", w.name)
+	}
+	if !checkFiles {
+		return nil
 	}
 	python, err := os.Stat(w.python)
 	if err != nil || python.IsDir() || python.Mode()&0111 == 0 {

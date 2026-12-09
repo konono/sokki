@@ -52,7 +52,7 @@ func ListDevices(ctx context.Context, ffmpegBin string) ([]Device, error) {
 	}
 	if len(out) == 0 {
 		return nil, fmt.Errorf(
-			"%s を実行できません\n対処: brew install ffmpeg を実行してください", ffmpegBin)
+			"%s を実行できません\n対処: sokki setup を実行する (ffmpeg も用意します) か、brew install ffmpeg を実行してください", ffmpegBin)
 	}
 
 	return parseDeviceList(string(out)), nil

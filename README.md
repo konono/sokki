@@ -1,10 +1,10 @@
 # sokki — 会議音声のローカル文字起こし
 
 仮想オーディオデバイス（Loopback / BlackHole）に流れる会議音声を、このMac上で
-文字起こしします。既定の音声認識はwhisper.cppです。Qwen3-ASR と Cohere Transcribe 2（試験的）も明示選択できます。結果はターミナルに逐次表示し、会議ごとにテキストファイルへ保存します。
+文字起こしします。既定の音声認識は **Cohere Transcribe 2** です。whisper.cpp と Qwen3-ASR も選択できます。結果はターミナルに逐次表示し、会議ごとにテキストファイルへ保存します。
 
-- 既定の推論はローカルの **whisper.cpp** (`whisper-server`) を外部プロセスとして使用します。Qwen / Cohere 選択時はローカル Python worker を使います
-- whisper の音声認識は `127.0.0.1` の whisper-server で処理します。**既定で有効な自動要約では、確定した会議テキストが設定した AI プロバイダーへ送られます**
+- 音声認識はすべてこのMac上で動きます。既定の Cohere はローカルの Python worker、whisper は `127.0.0.1` の whisper-server を使います
+- **既定で有効な自動要約では、確定した会議テキストが設定した AI プロバイダーへ送られます**
 - 入力は設定したデバイスのみです（既定のマイクには切り替えません）。自分の声がそのデバイスに流れていれば、自分の声も文字起こしの対象になります
 - **音声ファイルは保存しません**（テキストのみ）
 - 入力デバイス・モデル・言語・保存先は **YAML 設定ファイル**で変更できます
@@ -12,26 +12,55 @@
 **Loopback を持っていない場合**は、無料の **BlackHole 2ch** が使えます
 （→「[BlackHole 2ch を使う（無料）](#blackhole-2ch-を使う無料)」）。
 
+<a id="quickstart"></a>
+
+## すぐに使う
+
+Apple Silicon の Mac を推奨します（既定の音声認識が GPU (MPS) で動きます）。
+
+```sh
+brew install go uv                               # uv は音声認識用の Python を用意するのに使う
+go install github.com/konono/sokki/cmd/sokki@latest
+export PATH="$PATH:$(go env GOPATH)/bin"         # go install の置き場所 (~/go/bin) を PATH に加える
+sokki                                            # 初回は音声認識の環境を用意するか確認されます
+```
+
+日本語の会議はそのまま `sokki`（または `sokki --profile ja`）、英語の会議を日本語に訳しながら記録するなら
+`sokki --profile en` です。どちらも組み込みの profile で、設定ファイルは要りません。
+
+`export PATH=...` の行は、次回以降のターミナルでも有効になるよう `~/.zshrc` にも追記してください。
+
+1. **会議アプリの音を仮想オーディオデバイスに流す設定**が必要です（[Loopback](#audio-setup) または [BlackHole 2ch](#blackhole-2ch-を使う無料)）。
+   入力デバイスの既定名は `Conference Output` です。BlackHole なら `sokki --device "BlackHole 2ch"`（`sokki list` で名前を確認）。
+2. 初回の起動で、音声認識 (Cohere Transcribe 2) の Python 環境とモデル、ffmpeg を
+   `~/.local/share/sokki/cohere` に用意します（約 5 GB、回線により数分〜十数分）。`sokki setup` で先に用意することもできます。
+   uv が無い場合は `python3.12`（`brew install python@3.12`）を使います。
+3. 初回はmacOSがマイク（入力デバイス）の利用許可を求めます。ターミナルアプリを許可してください。
+4. 自動要約には Claude Code CLI（`claude`）を使います。未導入なら要約だけ無効になり、文字起こしは続けます
+   （[Claude](#setup-claude)。要約しないなら `--auto-summary=false`）。
+
+保存先は既定でカレントディレクトリの `transcripts/` です。設定ファイルで変えられます（[設定ファイル](#設定ファイル)）。
+
 ## できることと、選ぶ構成
 
 **音声認識を1つ、要約・翻訳で共通に使うLLMを1つ選び、必要なものだけ用意してください。**
-既定は **Whisper + Claude要約** です。要約なしなら `--auto-summary=false` を明示します。翻訳は `--translate en-ja` で有効にします。
+既定は **Cohere + Claude要約** です。要約なしなら `--auto-summary=false` を明示します。翻訳は `--translate en-ja` で有効にします。
 
 | やりたいこと | 選択・設定 | 追加で必要なもの | 準備手順 |
 |---|---|---|---|
-| 会議を文字起こしして `.txt` 保存 | `--backend whisper`（既定） | whisper.cpp の `whisper-server` + GGML音声認識モデル | [Whisper](#setup-whisper) |
+| 会議を文字起こしして `.txt` 保存 | `--backend cohere`（既定） | 初回起動時（または `sokki setup`）に自動で用意（約 5 GB） | [Cohere](#setup-cohere) |
+| whisper.cppで文字起こし | `--backend whisper` | whisper.cpp の `whisper-server` + GGML音声認識モデル | [Whisper](#setup-whisper) |
 | Qwenで日本語を文字起こし | `--backend qwen --final-strategy whole` | Apple Silicon、Python 3.12隔離環境、MLX系依存、Qwen3-ASR BF16モデル | [Qwen](#setup-qwen) |
-| Cohere Transcribe 2で文字起こし（試験的） | `--backend cohere` | Apple Silicon、Python 3.12隔離環境、PyTorch・transformers（固定commit）、Cohere Transcribe 2モデル | [Cohere](#setup-cohere) |
 | 文字起こしだけ使う | `--auto-summary=false --translate ""` | LLM用ツール不要 | 上の音声認識をどちらか準備 |
 | Claudeで会議ボード・議事録を自動更新 | `--llm-provider claude`（既定） | Claude Code CLI、利用可能な認証・契約、ネット接続 | [Claude](#setup-claude) |
 | ローカルLLMで自動要約を試す | `--llm-provider ollama --llm-model MODEL` | 起動済みOllama、取得済みローカルLLM | [Ollama](#setup-ollama) |
-| 英語会議を日本語にライブ翻訳 | `--backend whisper --lang en --translate en-ja` | Whisper一式と、共通設定で選ぶClaudeまたはOllama | [翻訳](#setup-translation) |
+| 英語会議を日本語にライブ翻訳 | `--profile en`（= `--lang en --translate en-ja`） | 共通設定で選ぶClaudeまたはOllama（音声認識は既定の Cohere。whisper も可） | [翻訳](#setup-translation) |
 | AIに録音開始・停止や議事録参照を頼む | `sokki mcp` | MCP対応クライアント、panecom、Zellijまたはtmux | [MCP](#setup-mcp) |
 
 全録音構成で **macOS・ffmpeg・入力デバイス・マイク権限** が必要です。
 会議アプリの音を取る場合はLoopbackまたはBlackHoleを設定します。
 手動CLIでの録音・自動要約にはMCP、panecom、Zellij/tmuxは不要です。
-Qwen選択時はwhisper.cpp不要、Ollama要約にはQwen用Python不要です。
+Cohere・Qwen選択時はwhisper.cpp不要、Ollama要約にはQwen用Python不要です。
 
 **Qwen3-ASR（音声→文字）と、OllamaのQwen系LLM（文字→要約）は別モデルです。**
 モデルファイルや実行環境を流用することはできません。
@@ -43,7 +72,7 @@ Qwen選択時はwhisper.cpp不要、Ollama要約にはQwen用Python不要です�
 
 1. [共通依存・ビルド](#setup-common)を準備する。
 2. [音声ルーティング](#audio-setup)を設定し、`./bin/sokki list` で入力を確認する。
-3. WhisperまたはQwenの手順で、**実行環境とモデルの両方**を準備する。
+3. 既定の Cohere は初回起動時（または `sokki setup`）に用意される。WhisperまたはQwenを使う場合は、その手順で**実行環境とモデルの両方**を準備する。
 4. 要約または翻訳を使うならClaudeまたはOllamaの手順を済ませる。両方不要なら無効にする。
 5. [会議前チェック](#preflight)を通してから本番の会議で使う。
 
@@ -121,7 +150,7 @@ Homebrew未導入なら先に公式手順で導入し、案内されるPATH設�
 |---|---|---|
 | Xcode Command Line Tools（Git・make等） | ソース取得・ビルド、Qwen依存のGit取得 | `xcode-select -p` / `git --version` / `make --version` |
 | Go 1.26以上 | sokkiのビルド時 | `go version` |
-| ffmpeg（AVFoundation対応） | 全録音構成の実行時 | `ffmpeg -hide_banner -devices` に `avfoundation` がある |
+| ffmpeg（AVFoundation対応） | 全録音構成の実行時。PATH に無ければ `sokki setup` が用意したものを使う | `ffmpeg -hide_banner -devices` に `avfoundation` がある |
 | 入力デバイスとマイク権限 | 全録音構成の実行時 | `./bin/sokki list` に使いたいデバイスがある |
 | 保存先の空き容量・書込権限 | テキスト・議事録の保存 | `output.directory` / `--out` を確認 |
 
@@ -140,7 +169,8 @@ make build                     # bin/sokki を作る。Go依存はgo.mod/go.sum�
 システム設定 → プライバシーとセキュリティ → マイクで、実行元のターミナルアプリを許可します。
 MCPから使う場合も、実際に録音paneを開くターミナルで許可が必要です。
 モデルの取得・パッケージ導入にはネット接続と空き容量が必要です。
-sokkiは実行時に依存ツール・モデルを自動インストールしません。
+既定の Cohere の環境と ffmpeg は、初回起動時に確認のうえ（または `sokki setup` で）用意します。
+それ以外の依存ツール・モデル（whisper.cpp、Qwen、Claude、Ollama など）は自動インストールしません。
 
 <a id="setup-whisper"></a>
 
@@ -196,10 +226,16 @@ Superwhisperの `models/` 配下にあるCoreML形式は対象外です。
 
 ### 名前付きprofileを選ぶ
 
-会議の用途ごとの設定は、`~/.config/sokki/config.yaml` のトップレベルに
-単数形の `profile:` マップとして書き、`--profile NAME` で選びます。
-profileは組込presetではなく利用者が編集する設定です。共通rootの設定に、
-選んだprofileで**明示したfieldだけ**を重ねます。profile未指定ならrootだけを使います。
+`--profile NAME` で用途ごとの設定を選びます。sokki には次の 2 つが組み込まれていて、設定ファイルが無くても使えます。
+
+| profile | 内容 |
+|---|---|
+| `ja` | Cohere で日本語を文字起こし（既定と同じ。共通rootで backend や翻訳を変えていても Cohere の日本語に戻す） |
+| `en` | Cohere で英語を文字起こしし、日本語に翻訳（`--lang en --translate en-ja`） |
+
+自分用の profile は `~/.config/sokki/config.yaml` のトップレベルに単数形の `profile:` マップとして書きます。
+組み込みと同じ名前（`ja` / `en`）を書くと、組み込みの代わりにそちらを使います。
+共通rootの設定に、選んだprofileで**明示したfieldだけ**を重ねます。profile未指定ならrootだけを使います。
 
 ```sh
 mkdir -p "$HOME/.config/sokki"
@@ -220,10 +256,10 @@ transcription-only（英語の原文だけ）をまとめています。
 選んだ構成に必要なWhisper/Claude等は別途導入します。sokkiは依存・モデルを自動取得しません。
 
 `--profile` は通常の録音起動に付けます。`sokki profiles [--config FILE]` は一覧専用で、
-モデル・音声デバイス・ネットワークを開きません。設定ファイルが無ければ
-作成先を案内して正常終了し、明示指定したファイルの欠落・読取不能・不正内容はエラーになります。
+モデル・音声デバイス・ネットワークを開きません。組み込みの profile は出どころが `(組み込み)` と表示されます。
+明示指定したファイルの欠落・読取不能・不正内容はエラーになります。
 profile名は英数字で始まる英数字・`-`・`_` のみです。空名やパス指定は使えません。
-指定したprofileがファイル内に無い場合は起動前にエラーになります。
+指定したprofileがファイルにも組み込みにも無い場合は起動前にエラーになります。
 `--config FILE --profile NAME` はそのFILE内のprofileを選びます。
 優先順位は**明示CLI > 選択profileの明示field > 共通root > 既定値**です。
 同じ階層に`llm`と旧`summary.provider/model/ollama_url`があれば対応する`llm`が優先し、
@@ -370,47 +406,42 @@ HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_DATASETS_OFFLINE=1 \
 
 <a id="setup-cohere"></a>
 
-## Cohere Transcribe 2で文字起こしする準備（試験的）
+## Cohere Transcribe 2で文字起こしする準備（既定）
 
 [Cohere Transcribe 2](https://huggingface.co/CohereLabs/cohere-transcribe-2.0)（2B、Apache-2.0）を
-Qwenと同じくローカルのPython workerで動かします。FLEURS日本語test（650発話）では
+ローカルのPython workerで動かします。FLEURS日本語test（650発話）では
 CER 2.32%で、Whisper large-v3-turbo（4.74%）より有意に低い結果でした
 （[認識精度の比較](#asr-eval)）。ただし実会議音声での優位はまだ確かめていません。
 
+**通常は何もしなくてかまいません。** 初回の起動時に確認のうえ、次のものを
+`~/.local/share/sokki/cohere`（`$XDG_DATA_HOME` があれば `$XDG_DATA_HOME/sokki/cohere`）に用意します。
+先に用意しておく場合や、AI（MCP）から起動する場合は `sokki setup` を実行します。
+
 ```sh
-brew install python@3.12 git
-python3.12 -m venv "$HOME/.venvs/sokki-cohere"
-"$HOME/.venvs/sokki-cohere/bin/python" -m pip install -r requirements-cohere.txt
-"$HOME/.venvs/sokki-cohere/bin/hf" download CohereLabs/cohere-transcribe-2.0 \
-  --revision 48365bd792a8542f8a833ee468c261106a9dc80d \
-  --local-dir "$HOME/models/cohere-transcribe-2.0"
+sokki setup            # 準備済みなら何もしない。--force で作り直す
 ```
 
-- [`requirements-cohere.txt`](requirements-cohere.txt) は transformers を**未リリースのmainの固定commit**で導入します
-  （Cohere Transcribe 2対応が正式版に入るまでの暫定）。PyTorchはApple SiliconのMPSで動きます。
-- モデルの重みは約4GB（bf16）。会議中はこのメモリを使い続けます。
+| 用意するもの | 内容 |
+|---|---|
+| Python 3.12 の隔離環境（約 1 GB） | uv があれば uv で作る（Python が無ければ uv が取得）。無ければ `python3.12` を使う |
+| 依存 | [`internal/cohere/requirements.txt`](internal/cohere/requirements.txt) の固定版。transformers は Cohere Transcribe 2 対応が正式版に入るまで、**未リリースのmainの固定commit**（ソースアーカイブ。Git 不要） |
+| モデル（約 4 GB） | `CohereLabs/cohere-transcribe-2.0` の固定revision |
+| ffmpeg | 依存の imageio-ffmpeg が同梱する静的ビルド（AVFoundation対応）。PATH に ffmpeg があればそちらを優先 |
+
+- 最後にモデルを実際に読み込んで確認し、成功したときだけ準備完了として記録します。途中で止まっても次回やり直します（モデルの取得は続きから）。
+- sokki の更新で依存かモデルの版が変わった場合は、起動時に作り直しを確認します。
+- PyTorch は Apple Silicon の MPS（GPU）で動きます。会議中はモデルの重み（約 4 GB）のメモリを使い続けます。
 - 対応言語は **`--lang ja` / `en`**。`--prompt`、`--server-url` は使えません。
 - 逐次（ストリーミング）出力はありませんが、sokkiはVADで区切った区間ごとに認識するので、そのまま使えます。
-
-準備の確認（マイクは開かず、モデルロードと無音推論だけ行います）:
-
-```sh
-HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 HF_DATASETS_OFFLINE=1 \
-  "$HOME/.venvs/sokki-cohere/bin/python" internal/cohere/worker.py \
-  "$HOME/models/cohere-transcribe-2.0" ja < /dev/null
-```
-
-`{"kind": "ready"}` が出て正常終了すれば準備完了です。
-
-```sh
-./bin/sokki --backend cohere --lang ja --model "" \
-  --cohere-python "$HOME/.venvs/sokki-cohere/bin/python" \
-  --cohere-model "$HOME/models/cohere-transcribe-2.0" --auto-summary=false --translate ""
-```
-
-- Pythonとモデルは**絶対パス**で指定します（YAMLでは `transcription.cohere_python` / `cohere_model`）。
 - `--final-strategy` を省略すると `whole`（区間全体を1回認識）になります。録音時と同じ経路での評価（下記「録音時と同じ経路で比べる」）で、
   `whole` は `hybrid` より CER が低く（3.59% 対 4.03%、有意差あり。長い発話を 12 秒ちょうどで区切っていたときの測定）、推論時間も約半分だったためです。`--final-strategy hybrid` も指定できます。
+
+自分で用意した Python とモデルを使う場合は、両方を**絶対パス**で指定します
+（YAMLでは `transcription.cohere_python` / `cohere_model`）。指定した場合、sokki は環境を用意しません。
+
+```sh
+sokki --cohere-python /absolute/path/to/python --cohere-model /absolute/path/to/cohere-transcribe-2.0
+```
 
 <a id="setup-claude"></a>
 
@@ -559,14 +590,14 @@ capture:
   type: device                 # 現在は "device" のみ
   device: "Conference Output"  # `sokki list` で確認した名前
 transcription:
-  backend: whisper              # whisper (既定) / qwen / cohere (試験的)
+  # backend: cohere            # cohere (既定) / whisper / qwen
   # final_strategy: hybrid      # hybrid / whole。省略時は cohere が whole、それ以外は hybrid
   language: ja                 # ja / en / auto
   model: ""                    # 空なら既定の探索順
   # Qwen 利用時のみ絶対パスで指定
   # qwen_python: "/Users/you/.venvs/sokki-qwen/bin/python"
   # qwen_model: "/Users/you/models/Qwen3-ASR-1.7B-bf16"
-  # Cohere Transcribe 2 利用時のみ絶対パスで指定 (試験的)
+  # Cohere を自分で用意した環境で使う場合のみ絶対パスで指定 (省略時は sokki setup の環境)
   # cohere_python: "/Users/you/.venvs/sokki-cohere/bin/python"
   # cohere_model: "/Users/you/models/cohere-transcribe-2.0"
   # 置換辞書 (下記「固有名詞を直す（置換辞書）」)
@@ -826,12 +857,12 @@ transcription:
 | `--profile` | 無効 | 読み込む設定ファイルのトップレベル `profile.NAME` を必須選択。`--config FILE` と併用可 |
 | `--device` | `Conference Output` | 入力デバイス名 |
 | `--model` | 自動探索 | ggml モデルのパス |
-| `--backend` | `whisper` | `whisper` / `qwen` / `cohere`（試験的。[Cohere](#setup-cohere)参照） |
+| `--backend` | `cohere` | `cohere` / `whisper` / `qwen` |
 | `--final-strategy` | `cohere` は `whole`、それ以外は `hybrid` | `hybrid` (全体+分割/C7) / `whole` (全体1回) |
 | `--qwen-python` | — | Qwen 用の隔離 Python 実行ファイルの絶対パス |
 | `--qwen-model` | — | ローカル Qwen3-ASR BF16 モデルディレクトリの絶対パス |
-| `--cohere-python` | — | Cohere 用の隔離 Python 実行ファイルの絶対パス（試験的） |
-| `--cohere-model` | — | ローカル Cohere Transcribe 2 モデルディレクトリの絶対パス（試験的） |
+| `--cohere-python` | `sokki setup` の環境 | Cohere 用の隔離 Python 実行ファイルの絶対パス（`--cohere-model` と一緒に指定） |
+| `--cohere-model` | `sokki setup` の環境 | ローカル Cohere Transcribe 2 モデルディレクトリの絶対パス |
 | `--lang`, `-l` | `ja` | 認識する言語（`ja` / `en` / `auto`）|
 | `--translate` | 無効 | ライブ翻訳を明示選択 (`en-ja` のみ) |
 | `--llm-provider` | `claude` | 要約と翻訳で共有する AI (`claude` / `ollama`) |
@@ -921,9 +952,15 @@ transcription:
 
 ### 英語会議を日本語へライブ翻訳する (明示選択)
 
-Whisper で英語を認識し、保存された確定原文だけを、共通設定で選んだ Claude または既存のローカル Ollama に渡します。Claude CLI の認証、または Ollama server とモデルは事前に利用者が用意してください。sokki は daemon 起動やモデル取得をしません。Qwen ASR はこの英語翻訳モードでは使えません。既存 YAML が Qwen に切り替わっている場合は、Whisper 用 `--model` も明示してください。
+英語を認識し（既定の Cohere、または Whisper）、保存された確定原文だけを、共通設定で選んだ Claude または既存のローカル Ollama に渡します。Claude CLI の認証、または Ollama server とモデルは事前に利用者が用意してください。sokki は daemon 起動やモデル取得をしません。Qwen ASR はこの英語翻訳モードでは使えません。
 
-[Whisper](#setup-whisper)と[Claude](#setup-claude)の準備後、Claudeで使う場合:
+[Claude](#setup-claude)の準備後、組み込みの `en` profile で始められます:
+
+```sh
+sokki --profile en      # = sokki --lang en --translate en-ja (音声認識は Cohere)
+```
+
+Whisper で認識する場合:
 
 ```sh
 ./bin/sokki --backend whisper --lang en \
@@ -945,7 +982,7 @@ ollama list
 
 両例とも既存設定に従って自動要約も動き、同じLLMを使います。翻訳だけなら `--auto-summary=false` を追加します。
 
-設定ファイルなら `transcription.backend: whisper`、`transcription.language: en` と、`translation.mode: en-ja`、`llm.provider: ollama`、`llm.model: gemma4:e4b` を指定します。優先順位は明示CLI > 選択profile > 共通root > 既定値です。既定の翻訳は無効で、無効時には翻訳用 Ollama へ一切アクセスしません。戻す場合は `--translate ""`、または選択profileの `translation.mode: ""` でrootからの継承も含めて無効化します（profileなしならrootに設定）。要約と翻訳のprovider/modelは共通です。Ollama指定時は有効な要約も同じモデルを使います。翻訳だけを止めても共通設定は残ります。既存の `--summary-provider/model/ollama-url` と `summary.provider/model/ollama_url` は共通設定の別名として維持します。CLIの新旧同時指定は同じ項目ごとにエラーです。同じ階層では `llm.*` が対応する `summary.*` より優先し、`llm.model: ""` は旧モデル値を明示的に消します。`summary.command` は翻訳有効時には使えません。
+設定ファイルなら `transcription.language: en` と、`translation.mode: en-ja`、`llm.provider: ollama`、`llm.model: gemma4:e4b` を指定します。優先順位は明示CLI > 選択profile > 共通root > 既定値です。既定の翻訳は無効で、無効時には翻訳用 Ollama へ一切アクセスしません。戻す場合は `--translate ""`、または選択profileの `translation.mode: ""` でrootからの継承も含めて無効化します（profileなしならrootに設定）。要約と翻訳のprovider/modelは共通です。Ollama指定時は有効な要約も同じモデルを使います。翻訳だけを止めても共通設定は残ります。既存の `--summary-provider/model/ollama-url` と `summary.provider/model/ollama_url` は共通設定の別名として維持します。CLIの新旧同時指定は同じ項目ごとにエラーです。同じ階層では `llm.*` が対応する `summary.*` より優先し、`llm.model: ""` は旧モデル値を明示的に消します。`summary.command` は翻訳有効時には使えません。
 
 原文は従来どおり `<会議>.txt` と IPC に保存されます。翻訳on時は日本語を主表示し、`EN:` に確定原文を併記します。別の `<会議>.ja.txt` に現在の訳と状態、`<会議>.translation.jsonl` にunit/versionの更新履歴を残します。確定原文1行で訳を開始し、次の確定行が最初の行の受領から15秒以内なら2行をまとめて訳し直します。2行目がなければ15秒または終了時にそのunitを閉じます。15秒は原文をまとめる期限で、訳が完成する期限ではありません。先行2原文は文脈だけに使い、訳す対象には含めません。
 

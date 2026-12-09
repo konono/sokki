@@ -381,6 +381,7 @@ func TestFailedBeforeCaptureIsRecorded(t *testing.T) {
 	out, code := runSokki(t, bin, home,
 		"--pane-role", "sokki",
 		"--session-id", id,
+		"--backend", "whisper",
 		"--model", filepath.Join(t.TempDir(), "does-not-exist.bin"))
 	if code == 0 {
 		t.Fatalf("モデル不在で成功した:\n%s", out)
@@ -413,6 +414,7 @@ func TestFailedDeviceIsRecorded(t *testing.T) {
 	out, code := runSokki(t, bin, home,
 		"--pane-role", "sokki",
 		"--session-id", id,
+		"--backend", "whisper",
 		"--model", model,
 		"--ffmpeg", fakeFFmpeg(t),
 		"--device", "ZZZ_NO_SUCH_DEVICE_FOR_TEST")
@@ -580,6 +582,80 @@ type modelLessLauncher struct {
 }
 
 func (m *modelLessLauncher) Launch(ctx context.Context, opt mcp.LaunchOptions) (*session.Record, error) {
-	m.PaneLauncher.ExtraArgs = []string{"--model", m.model}
+	m.PaneLauncher.ExtraArgs = []string{"--backend", "whisper", "--model", m.model}
 	return m.PaneLauncher.Launch(ctx, opt)
+}
+
+// 入出力を /dev/null に向けた起動 (端末なし) では、Cohere の環境が無くても
+// 確認なしに準備 (約 5 GB の取得) を始めず、sokki setup を案内して終了する。
+// /dev/null は文字デバイスだが端末ではない。
+func TestFirstRunWithoutTerminalDoesNotSetUp(t *testing.T) {
+	bin := buildSokki(t)
+	home := t.TempDir()
+	devnull, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer devnull.Close()
+	devnullW, err := os.OpenFile(os.DevNull, os.O_WRONLY, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer devnullW.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, bin, "--auto-summary=false")
+	cmd.Env = append(os.Environ(), "HOME="+home, "XDG_DATA_HOME=")
+	cmd.Stdin = devnull
+	cmd.Stderr = devnullW
+	if err := cmd.Run(); err == nil {
+		t.Fatal("環境が無いのに成功した")
+	} else if ctx.Err() != nil {
+		t.Fatal("終了しなかった (準備を始めた可能性)")
+	}
+	if _, err := os.Stat(filepath.Join(home, ".local", "share", "sokki", "cohere", "venv")); err == nil {
+		t.Fatal("確認なしに Python 環境を作り始めた")
+	}
+
+	// stderr を受け取れば、案内の内容も確かめられる。
+	cmd = exec.CommandContext(ctx, bin, "--auto-summary=false")
+	cmd.Env = append(os.Environ(), "HOME="+home, "XDG_DATA_HOME=")
+	cmd.Stdin = devnull
+	out, _ := cmd.CombinedOutput()
+	if !strings.Contains(string(out), "sokki setup") {
+		t.Fatalf("sokki setup を案内していない:\n%s", out)
+	}
+}
+
+// 既定が Cohere になっても、旧来の Whisper の --model 指定には、環境の準備より先に
+// Whisper の指定方法を案内する。
+func TestWhisperModelFlagExplainsBackendBeforeSetup(t *testing.T) {
+	bin := buildSokki(t)
+	home := t.TempDir()
+	model := filepath.Join(t.TempDir(), "ggml-model.bin")
+	if err := os.WriteFile(model, []byte("ggml"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cmd := exec.Command(bin, "--model", model, "--auto-summary=false")
+	cmd.Env = append(os.Environ(), "HOME="+home, "XDG_DATA_HOME=")
+	out, err := cmd.CombinedOutput()
+	if err == nil {
+		t.Fatalf("Cohere に --model を渡して成功した:\n%s", out)
+	}
+	if !strings.Contains(string(out), "--backend whisper") || strings.Contains(string(out), "sokki setup") {
+		t.Fatalf("先に Whisper の指定方法を案内するはず:\n%s", out)
+	}
+}
+
+// /dev/null は文字デバイスだが端末ではない。
+func TestIsTerminalRejectsDevNull(t *testing.T) {
+	f, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if isTerminal(f) {
+		t.Fatal("/dev/null を端末とみなした")
+	}
 }
