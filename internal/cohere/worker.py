@@ -7,6 +7,7 @@ import base64
 import contextlib
 import io
 import json
+import os
 import sys
 import wave
 from pathlib import Path
@@ -28,6 +29,27 @@ def decode_wav(encoded):
     return np.frombuffer(pcm, dtype="<i2").astype(np.float32) / 32768.0
 
 
+# CPU で float32 を使うと、モデル (約 2B パラメータ) だけで約 13 GB のメモリを使う。
+# これより少ないメモリの機械では swap で極端に遅くなるため bfloat16 (約 5 GB) にする。
+CPU_FLOAT32_MIN_MEMORY = 16 * 2**30
+
+
+def total_memory():
+    try:
+        return os.sysconf("SC_PAGE_SIZE") * os.sysconf("SC_PHYS_PAGES")
+    except (AttributeError, ValueError, OSError):
+        return None  # Windows など: 分からなければ従来どおり float32
+
+
+def choose_dtype(torch, device):
+    if device == "mps":
+        return torch.bfloat16
+    mem = total_memory()
+    if mem is not None and mem < CPU_FLOAT32_MIN_MEMORY:
+        return torch.bfloat16
+    return torch.float32
+
+
 class Recognizer:
     def __init__(self, model_dir, language):
         import torch
@@ -36,7 +58,8 @@ class Recognizer:
         self.torch = torch
         self.language = language
         self.device = "mps" if torch.backends.mps.is_available() else "cpu"
-        dtype = torch.bfloat16 if self.device == "mps" else torch.float32
+        dtype = choose_dtype(torch, self.device)
+        print(f"cohere worker: device={self.device} dtype={dtype}", file=sys.stderr, flush=True)
         self.processor = AutoProcessor.from_pretrained(model_dir, local_files_only=True)
         self.model = AutoModelForSpeechSeq2Seq.from_pretrained(
             model_dir, local_files_only=True, dtype=dtype).to(self.device).eval()
