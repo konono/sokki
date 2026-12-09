@@ -58,11 +58,17 @@ transcription:
   # 置換辞書: 毎回同じように誤認識される語 (社名・製品名・人名など) を直す。
   # 書いたとおりに一致した部分だけを置き換える。to: "" で削除。長い from を優先。
   # profile で書くと元の辞書を丸ごと置き換える (replacements: [] で無効化)。
+  # 辞書ファイルに分ける場合は dictionaries にパスを並べる (書いた順に読む。相対パスはこの
+  # ファイルのある場所が基準、~/ はホーム)。辞書ファイルには replacements: の一覧だけを書く。
+  # sokki 同梱の dictionaries/tech-ja.yaml は技術・製品名の辞書。from の重複はエラー。
+  # dictionaries:
+  #   - /path/to/sokki/dictionaries/tech-ja.yaml
+  #   - ~/.config/sokki/dictionaries/private.yaml
   # replacements:
-  #   - from: "クバネティス"
-  #     to: "Kubernetes"
-  #   - from: "オープンシフト"
-  #     to: "OpenShift"
+  #   - from: "ソッキ"
+  #     to: "sokki"
+  #   - from: "えーと、"
+  #     to: ""
 
   # 認識する言語。空欄にはできません (使わないなら行ごと削除)。
   #   ja    日本語のみ (既定・日本語会議で最も安定)

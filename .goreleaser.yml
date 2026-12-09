@@ -42,6 +42,7 @@ archives:
       - sokki.example.yaml
       - requirements-qwen.txt
       - examples/config-profiles.yaml
+      - dictionaries/*.yaml
 
 checksum:
   name_template: checksums.txt

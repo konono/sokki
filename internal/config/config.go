@@ -67,13 +67,17 @@ type Config struct {
 	QwenModel     string // ローカルの Qwen3-ASR モデルディレクトリ
 	CoherePython  string // Cohere 専用の隔離 Python 実行ファイル
 	CohereModel   string // ローカルの Cohere Transcribe 2 モデルディレクトリ
-	// Replacements は認識結果に当てる置換辞書 (transcription.replacements)。
-	Replacements  []transcript.Replacement
-	ServerURL     string // 指定時は起動済み whisper-server を利用する
-	ServerBin     string
-	FFmpegBin     string
-	Threads       int
-	InitialPrompt string
+	// Replacements は認識結果に当てる置換辞書
+	// (transcription.dictionaries の辞書ファイル + transcription.replacements)。
+	Replacements []transcript.Replacement
+	// 設定ファイルの層を重ねるときに、キーごとに上書きするための内訳。
+	dictReplacements   []sourcedReplacement
+	inlineReplacements []sourcedReplacement
+	ServerURL          string // 指定時は起動済み whisper-server を利用する
+	ServerBin          string
+	FFmpegBin          string
+	Threads            int
+	InitialPrompt      string
 
 	// AI 連携 (MCP)
 	// EnableAI が true のとき、セッション記録と IPC を用意する。
