@@ -51,7 +51,7 @@ transcription:
 
   # Cohere を自分で用意した隔離 Python とローカルモデルで使う場合のみ、両方を絶対パスで指定する
   # (省略時は sokki setup が用意した環境を使う)。language は ja / en。
-  # README「Cohere Transcribe 2で文字起こしする準備」参照。
+  # docs/backends.md「Cohere Transcribe 2で文字起こしする準備」参照。
   # cohere_python: "/Users/you/.venvs/sokki-cohere/bin/python"
   # cohere_model: "/Users/you/models/cohere-transcribe-2.0"
 
@@ -84,7 +84,7 @@ transcription:
   #   2. ~/.local/share/talknote/models/ggml-large-v3-turbo.bin
   #
   # どちらも無い場合は、無料のモデルを入手してここに絶対パスで指定します
-  # (入手先は README「モデルを持っていない場合」を参照)。
+  # (入手先は docs/backends.md「モデルを持っていない場合」を参照)。
   #   例: model: "/Users/you/models/ggml-large-v3-turbo.bin"
   model: ""
 
