@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -130,6 +131,9 @@ func TestPresetUnknown(t *testing.T) {
 // fakeCmd は応答を返す小さなコマンドを作る。
 func fakeCmd(t *testing.T, script string) []string {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("偽コマンドを sh スクリプトで作るため Unix だけ")
+	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "fake")
 	if err := os.WriteFile(path, []byte("#!/bin/sh\n"+script+"\n"), 0o755); err != nil {

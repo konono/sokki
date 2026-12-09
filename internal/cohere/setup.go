@@ -1,6 +1,7 @@
 package cohere
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	_ "embed"
@@ -90,8 +91,10 @@ type marker struct {
 	Created       time.Time `json:"created"`
 }
 
+// requirementsHash は依存の版の指紋。Windows の git が改行を CRLF にして取り出した
+// ソースからビルドしても同じ値になるよう、改行の違いは無視する。
 func requirementsHash() string {
-	sum := sha256.Sum256(requirements)
+	sum := sha256.Sum256(bytes.ReplaceAll(requirements, []byte("\r\n"), []byte("\n")))
 	return hex.EncodeToString(sum[:])
 }
 

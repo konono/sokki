@@ -593,6 +593,7 @@ func TestPublishToolDescribesSummaryGuidance(t *testing.T) {
 }
 
 func TestAbsOutputDir(t *testing.T) {
+	skipOnWindows(t) // Unix のパスで確かめる
 	if got := AbsOutputDir("transcripts", "/work"); got != "/work/transcripts" {
 		t.Errorf("相対パスの解決 = %q", got)
 	}

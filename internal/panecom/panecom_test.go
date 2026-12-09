@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -13,6 +14,9 @@ import (
 // script は shell の本体。引数は "$@" で受け取れる。
 func mockBin(t *testing.T, script string) string {
 	t.Helper()
+	if runtime.GOOS == "windows" {
+		t.Skip("panecom の代役を sh スクリプトで作るため Unix だけ (Windows では MCP 連携は対象外)")
+	}
 	dir := t.TempDir()
 	path := filepath.Join(dir, "panecom")
 	body := "#!/bin/sh\n" + script + "\n"

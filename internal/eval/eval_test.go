@@ -77,7 +77,8 @@ func TestLoadFLEURS(t *testing.T) {
 func TestLoadManifest(t *testing.T) {
 	dir := t.TempDir()
 	path := filepath.Join(dir, "m.tsv")
-	body := "# comment\n\na.wav\tこんにちは\n/abs/b.wav\tさようなら\n"
+	abs := filepath.Join(dir, "abs", "b.wav") // OS ごとの絶対パス
+	body := "# comment\n\na.wav\tこんにちは\n" + abs + "\tさようなら\n"
 	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -85,7 +86,7 @@ func TestLoadManifest(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(items) != 2 || items[0].AudioPath != filepath.Join(dir, "a.wav") || items[1].AudioPath != "/abs/b.wav" {
+	if len(items) != 2 || items[0].AudioPath != filepath.Join(dir, "a.wav") || items[1].AudioPath != abs {
 		t.Fatalf("unexpected items: %+v", items)
 	}
 	if err := os.WriteFile(path, []byte("no-tab-here\n"), 0o644); err != nil {

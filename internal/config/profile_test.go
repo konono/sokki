@@ -51,7 +51,8 @@ func TestBuiltinProfilesDropRootWhisperModel(t *testing.T) {
 			t.Fatalf("%s: backend %q model %q", name, cfg.Backend, cfg.Model)
 		}
 		// 起動時は sokki setup の環境が埋める (app.UseManagedCohere)。
-		cfg.CoherePython, cfg.CohereModel = "/env/venv/bin/python", "/env/model"
+		env := t.TempDir()
+		cfg.CoherePython, cfg.CohereModel = filepath.Join(env, "venv", "bin", "python"), filepath.Join(env, "model")
 		if err := cfg.ValidateRecognitionSettings(); err != nil {
 			t.Fatalf("%s: root の whisper モデルで Cohere が拒否された: %v", name, err)
 		}

@@ -22,7 +22,7 @@ const (
 func fakeHome(t *testing.T, rels ...string) string {
 	t.Helper()
 	home := t.TempDir()
-	t.Setenv("HOME", home)
+	setHome(t, home)
 	for _, rel := range rels {
 		p := filepath.Join(home, rel)
 		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
@@ -153,4 +153,11 @@ func TestDefaultVADDetectsQuietSpeech(t *testing.T) {
 	if finals != 1 {
 		t.Fatalf("静かな発話の確定区間 = %d, want 1 (しきい値 %.3f)", finals, cfg.VADAbsThreshold)
 	}
+}
+
+// setHome は os.UserHomeDir の返す場所を home にする (macOS: HOME、Windows: USERPROFILE)。
+func setHome(t *testing.T, home string) {
+	t.Helper()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 }

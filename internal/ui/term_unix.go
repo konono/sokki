@@ -33,3 +33,6 @@ func isTerminal(fd uintptr) bool {
 		fd, uintptr(tiocgwinsz), uintptr(unsafe.Pointer(&ws)))
 	return errno == 0
 }
+
+// enableVirtualTerminal は ANSI エスケープを使えるようにする (Unix の端末は常に使える)。
+func enableVirtualTerminal(uintptr) bool { return true }

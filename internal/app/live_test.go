@@ -552,7 +552,11 @@ func TestStartSummarizerCreatesWorker(t *testing.T) {
 	lv, _, _ := newTestLive(t)
 	cfg := config.Default()
 	cfg.AutoSummary = true
-	cfg.SummaryCommand = []string{"/bin/echo"} // 必ず存在する
+	self, err := os.Executable() // 必ず存在する (Windows に /bin/echo は無い)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg.SummaryCommand = []string{self}
 	cfg.SummaryMinLines = 2
 
 	w, err := startSummarizer(cfg, lv)

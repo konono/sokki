@@ -11,7 +11,6 @@ import (
 )
 
 var (
-	procSetConsoleMode        = kernel32.NewProc("SetConsoleMode")
 	procReadConsoleInputW     = kernel32.NewProc("ReadConsoleInputW")
 	procGetNumberOfConsoleEvs = kernel32.NewProc("GetNumberOfConsoleInputEvents")
 )
