@@ -20,8 +20,15 @@ const (
 	FrameSamples = SampleRate * FrameMillis / 1000
 
 	// DefaultAutoSummary は CLI と MCP に共通の自動要約の既定値。
-	DefaultAutoSummary = true
+	// 有効にすると会議テキストを外部の AI へ送り、結果も利用者の環境 (CLI の導入・認証) に
+	// 左右されるため、既定は無効にし、設定ファイルの summary.enabled か --auto-summary で有効にする。
+	DefaultAutoSummary = false
 )
+
+// DefaultShowBoard は --board を指定しないときに会議ボードを表示するか。
+// 自動要約か AI 連携 (AI が publish_summary でボードを書く) があるときだけ表示する
+// (どちらも無いとボードは空のまま)。
+func DefaultShowBoard(c Config) bool { return c.AutoSummary || c.EnableAI }
 
 // DefaultDevice は会議音声を取り込む仮想デバイスの既定名。
 // macOS: Loopback の "Conference Output"。
@@ -86,7 +93,10 @@ type Config struct {
 	ShowBoard bool
 
 	// 自動要約 (AI が確定発言から会議ボードを作る)
-	AutoSummary     bool
+	AutoSummary bool
+	// AutoSummarySet は自動要約の有効・無効を、CLI フラグ・設定ファイル・profile の
+	// どれかで明示したか (明示していなければ既定値。起動時の案内に使う)。
+	AutoSummarySet  bool
 	SummaryProvider string
 	SummaryCommand  []string
 	SummaryModel    string
@@ -136,7 +146,7 @@ func Default() Config {
 		// 発話開始からの音声を再認識して暫定行全体を差し替える。
 		InterimAfter:    1000 * time.Millisecond,
 		InterimInterval: 1000 * time.Millisecond,
-		ShowBoard:       true,
+		ShowBoard:       false, // 録音では --board か DefaultShowBoard で決める
 		AutoSummary:     DefaultAutoSummary,
 		SummaryProvider: "claude",
 		OllamaURL:       "http://127.0.0.1:11434",

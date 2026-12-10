@@ -57,7 +57,7 @@ profile名は英数字で始まる英数字・`-`・`_` のみです。空名や
 
 MCPの `start_or_attach` でも `{"profile":"english"}` を渡せます。
 `auto_summary` を省略した場合、profile指定時はroot/profile適用後の
-`summary.enabled`、profileなしでは従来どおり有効が既定です。
+`summary.enabled`、profileなしでは共通rootの `summary.enabled`（どちらにも無ければ無効）です。
 明示した `auto_summary` が最優先です。`summary_provider` を省略すれば
 共通rootとprofileのLLM設定を使います。`output_dir` を省略した場合は
 root/profile適用後の `output.directory`、明示した場合は `output_dir` が優先です。
@@ -243,7 +243,7 @@ sokki --backend whisper --lang en \
   --llm-ollama-url http://127.0.0.1:11434
 ```
 
-両例とも既存設定に従って自動要約も動き、同じLLMを使います。翻訳だけなら `--auto-summary=false` を追加します。
+自動要約は既定で無効なので、両例とも翻訳だけが動きます（設定ファイルで `summary.enabled: true` にしていれば要約も動きます）。要約も使う場合は `--auto-summary` を追加します。要約と翻訳は同じLLMを使います。
 
 設定ファイルなら `transcription.language: en` と、`translation.mode: en-ja`、`llm.provider: ollama`、`llm.model: gemma4:e4b` を指定します。優先順位は明示CLI > 選択profile > 共通root > 既定値です。既定の翻訳は無効で、無効時には翻訳用 Ollama へ一切アクセスしません。戻す場合は `--translate ""`、または選択profileの `translation.mode: ""` でrootからの継承も含めて無効化します（profileなしならrootに設定）。要約と翻訳のprovider/modelは共通です。Ollama指定時は有効な要約も同じモデルを使います。翻訳だけを止めても共通設定は残ります。既存の `--summary-provider/model/ollama-url` と `summary.provider/model/ollama_url` は共通設定の別名として維持します。CLIの新旧同時指定は同じ項目ごとにエラーです。同じ階層では `llm.*` が対応する `summary.*` より優先し、`llm.model: ""` は旧モデル値を明示的に消します。`summary.command` は翻訳有効時には使えません。
 
