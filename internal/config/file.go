@@ -28,6 +28,9 @@ var supportedCaptureTypes = []string{CaptureTypeDevice}
 // 「指定されたか」と「空文字を指定したか」を区別するため、
 // 各フィールドはポインタにしている。
 type File struct {
+	// warnings は読み込みで見つかった、止めるほどではない問題 (辞書ファイルの知らないキーなど)。
+	warnings []string
+
 	Profile       map[string]*File      `yaml:"profile"`
 	Capture       *CaptureSection       `yaml:"capture"`
 	Transcription *TranscriptionSection `yaml:"transcription"`
@@ -66,6 +69,8 @@ type TranscriptionSection struct {
 	inlineEntries []sourcedReplacement
 	dictEntries   []sourcedReplacement
 	dictTerms     []sourcedTerm
+	dictKeep      []string
+	dictWarnings  []string
 }
 
 // replacementEntry は置換辞書の 1 件。to は空文字 (= 削除) を許す。
@@ -178,6 +183,9 @@ func parse(path string, raw []byte) (*File, error) {
 	if err := file.loadReplacements(path, path); err != nil {
 		return nil, err
 	}
+	if file.Transcription != nil {
+		file.addWarnings(file.Transcription.dictWarnings)
+	}
 	for name, selected := range file.Profile {
 		if !validProfileName(name) {
 			return nil, invalidProfileName(name)
@@ -197,6 +205,9 @@ func parse(path string, raw []byte) (*File, error) {
 		}
 		if err := checkEffective(file.Transcription, selected.Transcription); err != nil {
 			return nil, err
+		}
+		if selected.Transcription != nil {
+			file.addWarnings(selected.Transcription.dictWarnings)
 		}
 	}
 	return &file, nil
@@ -340,6 +351,7 @@ func (f *File) Apply(cfg *Config) {
 		if t.Dictionaries != nil {
 			cfg.dictReplacements = t.dictEntries
 			cfg.Terms = plainTerms(t.dictTerms)
+			cfg.Keep = t.dictKeep
 		}
 		if t.Replacements != nil {
 			cfg.inlineReplacements = t.inlineEntries
@@ -571,4 +583,21 @@ func contains(ss []string, s string) bool {
 		}
 	}
 	return false
+}
+
+// Warnings は読み込みで見つかった、止めるほどではない問題を返す (表示用)。nil でもよい。
+func (f *File) Warnings() []string {
+	if f == nil {
+		return nil
+	}
+	return f.warnings
+}
+
+// addWarnings は同じ文を重ねずに警告を加える (同じ辞書ファイルを root と profile で読む場合など)。
+func (f *File) addWarnings(ws []string) {
+	for _, w := range ws {
+		if !contains(f.warnings, w) {
+			f.warnings = append(f.warnings, w)
+		}
+	}
 }

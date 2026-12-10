@@ -1,9 +1,13 @@
 # sokki に内蔵する用語集 (日本語の IT の会議向け)。
 #
-# term は正しい表記、readings はその読み (カタカナ。英数字混じりも可)。
+# term は正しい表記、readings はその読み (カタカナ。英数字・ひらがな混じりも可)。
+# よく出る誤認識 (レッドハート、アンソロピック のような聞き違い) も readings に書いてよい。
 # 認識結果の読みが readings に近ければ term に直す (完全一致でなくてよい)。
+# 語の先頭・途中で一致した部分だけを直すのは 5 拍以上の読みに限る。
 # 2 拍以下の読みは使われない。term と同じ読みは書かない (直す必要がない)。
+# 4 拍以下の誤認識で語の途中にも出るものは、置換辞書 (tech-ja.yaml) に書く。
 #
+# 直したら dictionaries/testdata/cases-ja.yaml に例を足し、go test ./internal/config/ で確かめる。
 # 顧客名など手元だけの語は、自分の辞書ファイルの terms: に書く。
 terms:
   - term: "100GbE"
@@ -37,11 +41,11 @@ terms:
   - term: "Amazon"
     readings: ["アマゾン"]
   - term: "Ansible"
-    readings: ["アンシブル", "アンサブル", "アンチブル"]
+    readings: ["アンシブル", "アンサブル", "アンチブル", "アノシブル", "アンシウラ"]
   - term: "Ansible Automation Platform"
     readings: ["アンシブルオートメーションプラットフォーム", "アンサブルオートメーションプラットフォーム", "えーえーぴー"]
   - term: "Anthropic"
-    readings: ["アンソロピック", "アンスロピック"]
+    readings: ["アンソロピック", "アンスロピック", "アンサフィック", "アンストロピック", "アンソロフィック", "アンスロフィック"]
   - term: "APC"
     readings: ["エーピーシー"]
   - term: "API"
@@ -101,7 +105,7 @@ terms:
   - term: "Claude"
     readings: ["クロード"]
   - term: "Claude Code"
-    readings: ["クロードコード"]
+    readings: ["クロードコード", "プロードコード", "プロトコード", "フロードコード"]
   - term: "CLI"
     readings: ["シーエルアイ"]
   - term: "ClickHouse"
@@ -125,7 +129,7 @@ terms:
   - term: "Connectivity Link"
     readings: ["コネクティビティリンク"]
   - term: "ConnectX"
-    readings: ["コネクトエックス"]
+    readings: ["コネクトエックス", "コネクトX"]
   - term: "ConnectX-6"
     readings: ["コネクトエックスロク", "コネクトエックスシックス", "コネクトエックス6"]
   - term: "ConnectX-7"
@@ -164,6 +168,8 @@ terms:
     readings: ["ディープシーク"]
   - term: "Device Edge"
     readings: ["デバイスエッジ"]
+  - term: "DevSecOps"
+    readings: ["デビセックオプス"]
   - term: "DevSpaces"
     readings: ["デブスペース", "デブスペーシズ"]
   - term: "DGX"
@@ -321,7 +327,7 @@ terms:
   - term: "Hugging Face"
     readings: ["ハギングフェイス", "ハギングフェース"]
   - term: "Hyper-V"
-    readings: ["ハイパーブイ"]
+    readings: ["ハイパーブイ", "ハイパーV"]
   - term: "HyperConverged"
     readings: ["ハイパーコンバージド"]
   - term: "IaC"
@@ -345,7 +351,7 @@ terms:
   - term: "InferenceService"
     readings: ["インファレンスサービス", "インフェレンスサービス"]
   - term: "InfiniBand"
-    readings: ["インフィニバンド"]
+    readings: ["インフィニバンド", "インフィニマド"]
   - term: "Ingress"
     readings: ["イングレス"]
   - term: "INT4"
@@ -373,7 +379,7 @@ terms:
   - term: "JobSet"
     readings: ["ジョブセット"]
   - term: "Juniper"
-    readings: ["ジュニパー"]
+    readings: ["ジュニパー", "ジュニアパー"]
   - term: "KCS"
     readings: ["ケーシーエス"]
   - term: "KEDA"
@@ -391,7 +397,7 @@ terms:
   - term: "kube-rbac-proxy"
     readings: ["キューブアールバックプロキシ"]
   - term: "Kubernetes"
-    readings: ["クバネティス", "クーベネティス", "クーバネティス", "クバネテス"]
+    readings: ["クバネティス", "クーベネティス", "クーバネティス", "クバネテス", "クーバネッテス", "クバネッツ"]
   - term: "KubeVirt"
     readings: ["クーベバート", "キューブバート", "クベバート"]
   - term: "Kueue"
@@ -459,7 +465,7 @@ terms:
   - term: "MACアドレス"
     readings: ["マックアドレス"]
   - term: "Markdown"
-    readings: ["マークダウン"]
+    readings: ["マークダウン", "マクダウン"]
   - term: "max-model-len"
     readings: ["マキシマムモデルレングス", "マックスモデルレングス", "マックスモデルレン"]
   - term: "MCP"
@@ -469,7 +475,9 @@ terms:
   - term: "MetalLB"
     readings: ["メタルエルビー", "メタルロードバランサー"]
   - term: "Microsoft"
-    readings: ["マイクロソフト"]
+    readings: ["マイクロソフト", "マクロソフト"]
+  - term: "MikroTik"
+    readings: ["ミクロティック"]
   - term: "Milvus"
     readings: ["ミルバス", "ミルヴァス"]
   - term: "MISP"
@@ -547,7 +555,7 @@ terms:
   - term: "NVFP4"
     readings: ["エヌブイエフピーフォー", "エヌブイエフピーヨン"]
   - term: "NVIDIA"
-    readings: ["エヌビディア", "エヌヴィディア", "エヌビデア"]
+    readings: ["エヌビディア", "エヌヴィディア", "エヌビデア", "エヌビリア"]
   - term: "NVIDIA GPU Operator"
     readings: ["エヌビディアジーピーユーオペレーター"]
   - term: "NVL72"
@@ -583,13 +591,15 @@ terms:
   - term: "OpenCode"
     readings: ["オープンコード"]
   - term: "OpenShift"
-    readings: ["オープンシフト"]
+    readings: ["オープンシフト", "オプンシフト", "オプシフト", "オープンシット", "オープンシーソン"]
   - term: "OpenShift AI"
-    readings: ["オープンシフトエーアイ"]
+    readings: ["オープンシフトエーアイ", "オープンシートAI", "オープンシュートAI"]
   - term: "OpenShift AI Operator"
     readings: ["オープンシフトエーアイオペレーター"]
   - term: "OpenShift Container Platform"
     readings: ["オープンシフトコンテナプラットフォーム", "オープンシフトコンテナープラットフォーム"]
+  - term: "OpenShift Lightspeed"
+    readings: ["オープンシストライトスピード", "オープンシフトライトスピード"]
   - term: "OpenShift Logging"
     readings: ["オープンシフトロギング"]
   - term: "OpenShift Monitoring"
@@ -683,7 +693,7 @@ terms:
   - term: "RDMA"
     readings: ["アールディーエムエー"]
   - term: "Red Hat"
-    readings: ["レッドハット"]
+    readings: ["レッドハット", "レッドハート", "レッドアット", "ネットハット", "レッドハーツ", "レッドファット", "レッドハト", "ヘッドハット", "レターハット", "レッドハッチ"]
   - term: "Red Hat Connectivity Link"
     readings: ["レッドハットコネクティビティリンク"]
   - term: "Red Hat OpenShift"
@@ -709,7 +719,7 @@ terms:
   - term: "RoCE"
     readings: ["ロッキー"]
   - term: "RoCEv2"
-    readings: ["ロッキーブイツー", "ロッキーブイ2"]
+    readings: ["ロッキーブイツー", "ロッキーブイ2", "ロケV2"]
   - term: "ROI"
     readings: ["アールオーアイ"]
   - term: "ROSA"
@@ -767,7 +777,7 @@ terms:
   - term: "Speculators"
     readings: ["スペキュレーターズ"]
   - term: "Splunk"
-    readings: ["スプランク"]
+    readings: ["スプランク", "スクランク"]
   - term: "SQL"
     readings: ["エスキューエル", "シークェル", "シーケル"]
   - term: "SR-IOV"
@@ -785,7 +795,7 @@ terms:
   - term: "StorageClass"
     readings: ["ストレージクラス"]
   - term: "Supabase"
-    readings: ["スーパーベース", "スパベース"]
+    readings: ["スーパーベース", "スパベース", "スパーベース", "スパーペース"]
   - term: "syslog"
     readings: ["シスログ", "サイスログ"]
   - term: "taint"
@@ -868,31 +878,63 @@ terms:
     readings: ["ゼリッジ", "ゼリージ"]
   - term: "アラート"
     readings: ["アラーティング"]
+  - term: "アーキテクチャ"
+    readings: ["アーティキテクチャ"]
+  - term: "インプリメント"
+    readings: ["インプレンメント"]
   - term: "オブザーバビリティ"
-    readings: ["オブザーバビリティー"]
+    readings: ["オブザーバビリティー", "オブザバビリティ"]
   - term: "オンプレミス"
     readings: ["オンプレ", "オンプレミセス"]
   - term: "クラスター"
     readings: ["クラスタ"]
+  - term: "チャットボット"
+    readings: ["シャットボット"]
   - term: "テレメトリー"
     readings: ["テレメトリ"]
+  - term: "ディスカバリー"
+    readings: ["ディスカブリ"]
   - term: "トランシーバー"
     readings: ["トランシーバ"]
+  - term: "ハーネスエンジニアリング"
+    readings: ["ハネスエンジニアリング", "ハンエスエンジニアリング"]
+  - term: "バイブコーディング"
+    readings: ["バイブコーティング"]
+  - term: "バリューストリームマッピング"
+    readings: ["バリウストリーマッピング"]
   - term: "パーサー"
     readings: ["パーサ"]
   - term: "ファイアウォール"
     readings: ["ファイヤーウォール", "ファイアーウォール"]
+  - term: "プリセールス"
+    readings: ["フリーセールス"]
+  - term: "プルリク"
+    readings: ["プルリック", "フルリック"]
   - term: "プルリクエスト"
-    readings: ["プルリク"]
+    readings: ["プリクエスト", "フルリクエスト", "プロリクエスト", "プリリクエスト"]
+  - term: "プロンプトエンジニア"
+    readings: ["クロンプトエンジニア"]
   - term: "ベクトル"
     readings: ["ベクター"]
+  - term: "ペンディング"
+    readings: ["フェンディング"]
   - term: "マルウェア"
     readings: ["マルウエア"]
   - term: "メトリクス"
     readings: ["メトリックス"]
+  - term: "ユーザーストーリーマッピング"
+    readings: ["ユーザーストリーマッピング"]
   - term: "ランサムウェア"
     readings: ["ランサムウエア"]
+  - term: "リファインメント"
+    readings: ["リファイメント"]
   - term: "レイテンシー"
     readings: ["レイテンシ"]
+  - term: "レビュープランニング"
+    readings: ["エビプランニング"]
   - term: "ロードバランサー"
     readings: ["ロードバランサ"]
+  - term: "ワーカーノード"
+    readings: ["バカノード"]
+  - term: "推論サーバー"
+    readings: ["スイロンサーバー"]

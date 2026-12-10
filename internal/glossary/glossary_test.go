@@ -24,7 +24,7 @@ var testTerms = []Term{
 var testGuard = []string{"パイロット", "テラターム"}
 
 func TestCorrect(t *testing.T) {
-	g := New(testTerms, testGuard)
+	g := New(testTerms, testGuard, nil)
 	cases := []struct{ in, want string }{
 		// 読みが完全に一致
 		{"クバネティスを使います", "Kubernetesを使います"},
@@ -59,7 +59,7 @@ func TestCorrect(t *testing.T) {
 
 // 誤って置き換えたくない例。
 func TestCorrectLeavesRealWords(t *testing.T) {
-	g := New(testTerms, testGuard)
+	g := New(testTerms, testGuard, nil)
 	for _, in := range []string{
 		"テラタームで接続",        // 実在の語 (guard)。読みが近くても Terraform にしない
 		"パイロットを募集",        // 同上 (Copilot にしない)
@@ -76,7 +76,7 @@ func TestCorrectLeavesRealWords(t *testing.T) {
 }
 
 func TestCorrectWithChanges(t *testing.T) {
-	g := New(testTerms, nil)
+	g := New(testTerms, nil, nil)
 	got, ch := g.CorrectWithChanges("クーバネティスとアンシブル")
 	if got != "KubernetesとAnsible" {
 		t.Fatalf("got %q", got)
@@ -93,7 +93,7 @@ func TestCorrectWithChanges(t *testing.T) {
 
 // 同じ読みが複数の用語にあれば先に書いた方を使う。
 func TestFirstTermWins(t *testing.T) {
-	g := New([]Term{{"Mine", []string{"アンシブル"}}, {"Ansible", []string{"アンシブル"}}}, nil)
+	g := New([]Term{{"Mine", []string{"アンシブル"}}, {"Ansible", []string{"アンシブル"}}}, nil, nil)
 	if got := g.Correct("アンシブル"); got != "Mine" {
 		t.Fatalf("got %q", got)
 	}
@@ -104,7 +104,7 @@ func TestNilGlossary(t *testing.T) {
 	if got := g.Correct("クバネティス"); got != "クバネティス" {
 		t.Fatal(got)
 	}
-	if New(nil, testGuard) != nil {
+	if New(nil, testGuard, nil) != nil {
 		t.Fatal("用語が無いのに nil でない")
 	}
 }
@@ -130,8 +130,66 @@ func TestDist(t *testing.T) {
 }
 
 func BenchmarkCorrect(b *testing.B) {
-	g := New(testTerms, testGuard)
+	g := New(testTerms, testGuard, nil)
 	for b.Loop() {
 		g.Correct("今日はクーバネティスクラスターにメタルLBを入れて、アンチブルで設定する話をします。")
+	}
+}
+
+// keep に書いた語は、読みと完全に一致しても、先頭部分の一致でも置き換えない。
+func TestKeep(t *testing.T) {
+	g := New(testTerms, nil, []string{"アンシブル", "ぶいえるえるえむ"})
+	for in, want := range map[string]string{
+		"アンシブル":    "アンシブル",
+		"アンシブルタワー": "アンシブルタワー",
+		"ぶいえるえるえむ": "ぶいえるえるえむ",
+		"アンチブル":    "Ansible", // keep と違う語は今までどおり直す
+		"クバネティスの件": "Kubernetesの件",
+	} {
+		if got := g.Correct(in); got != want {
+			t.Errorf("Correct(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// 読みに英字を書いてもよい (アルファベットの読みにして比べる)。
+func TestReadingWithLetters(t *testing.T) {
+	g := New([]Term{
+		{"Hyper-V", []string{"ハイパーV"}},
+		{"OpenShift AI", []string{"オープンシートAI"}},
+		{"RoCEv2", []string{"ロケV2"}},
+	}, nil, nil)
+	for in, want := range map[string]string{
+		"ハイパーVで動かす":     "Hyper-Vで動かす",
+		"ハイパーブイで動かす":    "Hyper-Vで動かす",
+		"オープンシートAIを入れる": "OpenShift AIを入れる",
+		"ロケV2の設定":       "RoCEv2の設定",
+	} {
+		if got := g.Correct(in); got != want {
+			t.Errorf("Correct(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// かたまりの途中の一致は 5 拍以上の読みだけ。用語そのものの一部に短い読みは当てない。
+func TestInnerMatch(t *testing.T) {
+	g := New([]Term{
+		{"Red Hat", []string{"レッドハット"}},
+		{"Claude", []string{"クロード"}},
+		{"テレメトリー", []string{"テレメトリ"}},
+		{"DeepSeek", []string{"ディープシーク"}},
+	}, nil, nil)
+	for in, want := range map[string]string{
+		"ウィズレッドハットの話":  "ウィズRed Hatの話",
+		"ディープシークV4が出た": "DeepSeekV4が出た",
+		"クロードに聞く":      "Claudeに聞く",
+		"ワークロードを移す":    "ワークロードを移す", // 4 拍の読みは途中では使わない
+		"テレメトリーデータ":    "テレメトリーデータ",
+		"テレメトリを集める":    "テレメトリーを集める",
+		"レッドハットーズの":    "レッドハットーズの", // 長音の途中で切れる一致は使わない
+	} {
+		if got := g.Correct(in); got != want {
+			t.Errorf("Correct(%q) = %q, want %q", in, got, want)
+		}
 	}
 }

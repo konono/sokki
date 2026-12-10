@@ -13,8 +13,10 @@
 //   - 読みの拍数で許す距離を決める: 3 拍以下は完全一致のみ、4 拍は 0.5、5〜7 拍は 1.0、8 拍以上は 2.0。
 //   - 略語 (英大文字・数字だけの用語) と、英単語を含むかたまりは完全一致のみ。
 //   - 実在の語 (guard。「スケジュール」「パイロット」など) は読みが近くても置き換えない。
-//   - かたまりの先頭が 5 拍以上の読みと完全に一致すれば、そこだけ置き換える
-//     (「クバネティスクラスター」→「Kubernetesクラスター」)。
+//     keep に書いた語は、読みと完全に一致しても置き換えない (利用者が止めたい語)。
+//   - かたまりの先頭・途中が 5 拍以上の読みと完全に一致すれば、そこだけ置き換える
+//     (「クバネティスクラスター」→「Kubernetesクラスター」、「ウィズレッドハット」→「ウィズRed Hat」)。
+//     4 拍以下の読みは普通の語の一部と重なりやすいので、かたまり全体との一致だけに使う。
 package glossary
 
 import (
@@ -44,7 +46,8 @@ type entry struct {
 
 // Glossary は用語集から作った照合用の索引。nil の Glossary は何もしない。
 type Glossary struct {
-	guard        map[string]bool
+	guard        map[string]bool   // 読みが近いだけなら置き換えない語
+	keep         map[string]bool   // どの方法でも置き換えない語
 	termsNorm    map[string]bool   // 表記 (小文字・空白なし)。そのまま出てきたら触らない
 	alnum        map[string]string // 英数字だけの表記 → 用語 (LLMD → llm-d)
 	asciiReading map[string]string // 英単語の用語 (小文字) → 読み (nvidia → エヌビディア)
@@ -52,7 +55,13 @@ type Glossary struct {
 	hiraKeys     map[string]bool   // ひらがなで書いた読み (カタカナにしたもの)
 	entries      []entry
 	byBigram     map[[2]string][]int
+	maxMorae     int // 読みの最大拍数 (途中一致の探索範囲)
 }
+
+// minInnerMorae は、かたまりの途中で読みと完全に一致した部分だけを直すときの、読みの最短拍数。
+// 4 拍以下の読みは別の語の一部と重なりやすい (「ワークロード」の中の「クロード」、
+// 「スモールスタート」の中の「ルスター」) ので使わない。
+const minInnerMorae = 5
 
 var (
 	reAcronym    = regexp.MustCompile(`^[A-Z0-9\-]{2,8}$`)
@@ -62,17 +71,20 @@ var (
 	reNotAlnum   = regexp.MustCompile(`[^a-z0-9]`)
 	reNotLetters = regexp.MustCompile(`[^A-Za-z]`)
 	reSpace      = regexp.MustCompile(`\s`)
+	reAlnum      = regexp.MustCompile(`[A-Za-z0-9][A-Za-z0-9.]*`)
 )
 
 // New は用語集を作る。同じ読みが複数の用語にあれば、先に書いた用語を使う。
-// guard は読みが近くても置き換えない実在の語。用語が無ければ nil を返す。
-// 2 拍以下の読みは誤りが多いので使わない。
-func New(terms []Term, guard []string) *Glossary {
+// guard は読みが近くても置き換えない実在の語、keep は読みと完全に一致しても置き換えない語。
+// 用語が無ければ nil を返す。2 拍以下の読みは誤りが多いので使わない。
+// 読みの中の英字はアルファベットの読みにして比べる (ハイパーV → ハイパーブイ)。
+func New(terms []Term, guard, keep []string) *Glossary {
 	if len(terms) == 0 {
 		return nil
 	}
 	g := &Glossary{
 		guard:        make(map[string]bool, len(guard)),
+		keep:         make(map[string]bool, len(keep)),
 		termsNorm:    map[string]bool{},
 		alnum:        map[string]string{},
 		asciiReading: map[string]string{},
@@ -82,6 +94,9 @@ func New(terms []Term, guard []string) *Glossary {
 	}
 	for _, w := range guard {
 		g.guard[w] = true
+	}
+	for _, w := range keep {
+		g.keep[normalizeWidth(w)] = true
 	}
 	setDefault := func(m map[string]string, k, v string) {
 		if _, ok := m[k]; !ok {
@@ -111,8 +126,19 @@ func New(terms []Term, guard []string) *Glossary {
 				setDefault(g.exact, dk, term)
 			}
 		}
+		// カタカナの用語そのものも読みとして持つ (途中一致で、短い読みが用語の一部に当たるのを防ぐ。
+		// 「テレメトリーデータ」のテレメトリーを、読み「テレメトリ」で直さない)
+		if nt := normalize(term); isAllKatakana(nt) {
+			setDefault(g.exact, nt, term)
+			g.maxMorae = max(g.maxMorae, len(morae(nt)))
+		}
 		for _, r := range t.Readings {
-			r = normalize(r)
+			r = reAlnum.ReplaceAllStringFunc(normalize(r), func(c string) string {
+				if strings.ContainsFunc(c, unicode.IsLetter) {
+					return letterReading(c)
+				}
+				return c
+			})
 			k := toKatakana(r)
 			ms := morae(k)
 			if len(ms) <= 2 {
@@ -122,6 +148,7 @@ func New(terms []Term, guard []string) *Glossary {
 				g.hiraKeys[k] = true
 			}
 			setDefault(g.exact, k, term)
+			g.maxMorae = max(g.maxMorae, len(ms))
 			if !reAcronym.MatchString(term) {
 				g.entries = append(g.entries, entry{term, ms})
 			}
@@ -197,10 +224,13 @@ func (g *Glossary) correct(text string, logging bool) (string, []Change) {
 }
 
 func (g *Glossary) correctHiragana(t string, log *[]Change) string {
+	if g.keep[t] {
+		return t
+	}
 	k := []rune(toKatakana(t))
 	for n := len(k); n > 2; n-- {
-		if head := string(k[:n]); g.hiraKeys[head] {
-			r := []rune(t)
+		r := []rune(t)
+		if head := string(k[:n]); g.hiraKeys[head] && !g.keep[string(r[:n])] {
 			return rep(log, string(r[:n]), g.exact[head], "hira") + string(r[n:])
 		}
 	}
@@ -209,6 +239,9 @@ func (g *Glossary) correctHiragana(t string, log *[]Change) string {
 
 func (g *Glossary) correctRun(parts []string, log *[]Change) string {
 	raw := strings.Join(parts, "")
+	if g.keep[raw] {
+		return raw
+	}
 	if g.termsNorm[reSpace.ReplaceAllString(strings.ToLower(raw), "")] {
 		return raw
 	}
@@ -247,7 +280,11 @@ func (g *Glossary) correctRun(parts []string, log *[]Change) string {
 	if len(parts) == 1 {
 		for n := len(ms) - 1; n > 4; n-- {
 			head := strings.Join(ms[:n], "")
-			if term, ok := g.exact[head]; ok && !reAcronym.MatchString(term) {
+			term, ok := g.innerMatch(head, ms[n])
+			if term == head {
+				break // 用語そのもの
+			}
+			if ok {
 				return rep(log, head, term, "prefix") + strings.Join(ms[n:], "")
 			}
 		}
@@ -258,7 +295,69 @@ func (g *Glossary) correctRun(parts []string, log *[]Change) string {
 			return rep(log, raw, term, "fuzzy "+formatDist(d))
 		}
 	}
+	// カタカナの部分の途中に、読みと完全に一致する部分があれば、そこだけ直す
+	// (「ウィズレッドハット」→「ウィズRed Hat」、「レタートAI」→「Red HatAI」)。
+	var out strings.Builder
+	changed := false
+	for _, p := range parts {
+		if kindOf(p) != 'k' {
+			out.WriteString(p)
+			continue
+		}
+		q, c := g.correctInner(p, log)
+		out.WriteString(q)
+		changed = changed || c
+	}
+	if changed {
+		return out.String()
+	}
 	return raw
+}
+
+// innerMatch は、かたまりの一部 key (次の拍は next、無ければ "") が読みと完全に一致するときの用語を返す。
+// 略語・keep の語・長音の途中で切れる一致 (次が「ー」) は使わない。用語そのものなら term == key を返す。
+func (g *Glossary) innerMatch(key, next string) (string, bool) {
+	term, ok := g.exact[key]
+	if !ok || reAcronym.MatchString(term) || g.keep[key] || next == "ー" {
+		return "", false
+	}
+	return term, true
+}
+
+// correctInner はカタカナ 1 続きの中を左から見て、minInnerMorae 拍以上の読みと完全に一致する部分を
+// (長い一致を優先して) 用語に直す。
+func (g *Glossary) correctInner(part string, log *[]Change) (string, bool) {
+	ms := morae(part)
+	var out strings.Builder
+	changed := false
+	for i := 0; i < len(ms); {
+		matched := false
+		for n := min(len(ms)-i, g.maxMorae); n >= minInnerMorae; n-- {
+			key := strings.Join(ms[i:i+n], "")
+			next := ""
+			if i+n < len(ms) {
+				next = ms[i+n]
+			}
+			term, ok := g.innerMatch(key, next)
+			if !ok {
+				continue
+			}
+			if term == key {
+				out.WriteString(key) // 用語そのもの。短い読みで直さない
+			} else {
+				out.WriteString(rep(log, key, term, "inner"))
+				changed = true
+			}
+			i += n
+			matched = true
+			break
+		}
+		if !matched {
+			out.WriteString(ms[i])
+			i++
+		}
+	}
+	return out.String(), changed
 }
 
 func (g *Glossary) bestFuzzy(ms []string) (string, float64, bool) {
@@ -307,6 +406,15 @@ func kindOf(t string) byte {
 		return 'h'
 	}
 	return 'o'
+}
+
+func isAllKatakana(s string) bool {
+	for _, r := range s {
+		if !isKatakana(r) {
+			return false
+		}
+	}
+	return s != ""
 }
 
 func isKatakana(r rune) bool { return (r >= 'ァ' && r <= 'ヴ') || r == 'ー' }

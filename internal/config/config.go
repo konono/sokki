@@ -81,6 +81,8 @@ type Config struct {
 	Terms []glossary.Term
 	// BuiltinTerms は Terms のうち内蔵の用語集から入った語数 (表示用)。
 	BuiltinTerms int
+	// Keep は用語集でどの方法でも置き換えない語 (辞書ファイルの keep)。
+	Keep []string
 	// 設定ファイルの層を重ねるときに、キーごとに上書きするための内訳。
 	dictReplacements   []sourcedReplacement
 	inlineReplacements []sourcedReplacement

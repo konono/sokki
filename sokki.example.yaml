@@ -61,6 +61,7 @@ transcription:
   # 辞書ファイルに分ける場合は dictionaries にパスを並べる (書いた順に読む。相対パスはこの
   # ファイルのある場所が基準、~/ はホーム)。辞書ファイルには replacements: と terms: を書く。
   # terms: は用語集 (term: 正しい表記、readings: 読み)。読みが少しずれた認識結果も直す。
+  # keep: は用語集で直さない語の一覧。知らないキーは警告して読み飛ばす。
   # 自分の辞書の中で from・term が重複するとエラー。
   # dictionaries:
   #   - ~/.config/sokki/dictionaries/private.yaml

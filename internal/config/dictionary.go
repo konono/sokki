@@ -51,7 +51,16 @@ type sourcedTerm struct {
 type dictionaryFile struct {
 	Replacements []replacementEntry `yaml:"replacements"`
 	Terms        []termEntry        `yaml:"terms"`
+	Keep         []strValue         `yaml:"keep"`
 }
+
+// 辞書ファイルで知っているキー。最上位と terms の各語は、知らないキーを警告して読み飛ばす
+// (新しい版の sokki 向けに書いた辞書を古い版でも読めるように)。replacements の各件は厳格。
+var (
+	dictionaryTopKeys = []string{"replacements", "terms", "keep"}
+	termKeys          = []string{"term", "readings"}
+	replacementKeys   = []string{"from", "to"}
+)
 
 // termEntry は用語集の 1 語。
 type termEntry struct {
@@ -63,6 +72,59 @@ type termEntry struct {
 type dictionaryContent struct {
 	replacements []sourcedReplacement
 	terms        []sourcedTerm
+	keep         []string
+	warnings     []string // 読み飛ばした知らないキー
+}
+
+// checkDictionaryKeys は知らないキーを調べる。最上位と terms の各語は警告、replacements の各件はエラー。
+func checkDictionaryKeys(doc *yaml.Node, path string) ([]string, error) {
+	var warnings []string
+	unknown := func(m *yaml.Node, known []string, prefix string, fail bool) error {
+		m = resolveAlias(m)
+		if m == nil || m.Kind != yaml.MappingNode {
+			return nil
+		}
+		for i := 0; i+1 < len(m.Content); i += 2 {
+			k := m.Content[i]
+			if contains(known, k.Value) {
+				continue
+			}
+			if fail {
+				return fmt.Errorf("辞書ファイルの %s%s は使えないキーです (%s, line %d)\n対処: replacements の各件には from と to だけを書きます",
+					prefix, k.Value, path, k.Line)
+			}
+			warnings = append(warnings, fmt.Sprintf("辞書ファイルの %s%s は知らないキーなので読み飛ばしました (%s, line %d)\n"+
+				"      新しい版の sokki 向けの書き方なら sokki update で更新してください。書き間違いなら直してください",
+				prefix, k.Value, path, k.Line))
+		}
+		return nil
+	}
+	top := resolveAlias(doc)
+	if top != nil && top.Kind == yaml.DocumentNode && len(top.Content) > 0 {
+		top = resolveAlias(top.Content[0])
+	}
+	if err := unknown(top, dictionaryTopKeys, "", false); err != nil || top == nil || top.Kind != yaml.MappingNode {
+		return warnings, err
+	}
+	for i := 0; i+1 < len(top.Content); i += 2 {
+		list := resolveAlias(top.Content[i+1])
+		if list == nil || list.Kind != yaml.SequenceNode {
+			continue
+		}
+		for j, e := range list.Content {
+			var err error
+			switch top.Content[i].Value {
+			case "terms":
+				err = unknown(e, termKeys, fmt.Sprintf("terms[%d].", j), false)
+			case "replacements":
+				err = unknown(e, replacementKeys, fmt.Sprintf("replacements[%d].", j), true)
+			}
+			if err != nil {
+				return warnings, err
+			}
+		}
+	}
+	return warnings, nil
 }
 
 // parseTerms は terms の一覧を検証して取り出す。
@@ -181,24 +243,32 @@ func loadDictionaryFile(path string) (dictionaryContent, error) {
 	return parseDictionary(raw, path)
 }
 
-// parseDictionary は辞書ファイルの内容を厳格に解釈する。path はエラー表示用。
+// parseDictionary は辞書ファイルの内容を解釈する。path はエラー表示用。
+// 知らないキー (最上位と terms の各語) は警告として返し、ほかの誤りはエラーにする。
 func parseDictionary(raw []byte, path string) (dictionaryContent, error) {
-	var file dictionaryFile
 	var none dictionaryContent
+	var doc yaml.Node
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
-	dec.KnownFields(true)
-	if err := dec.Decode(&file); err != nil {
+	if err := dec.Decode(&doc); err != nil {
 		if errors.Is(err, io.EOF) {
-			return none, fmt.Errorf("辞書ファイルが空です (%s)\n対処: replacements: または terms: の一覧を書いてください", path)
+			return none, fmt.Errorf("辞書ファイルが空です (%s)\n対処: replacements: か terms: の一覧を書いてください", path)
 		}
-		return none, fmt.Errorf("辞書ファイルの内容が不正です (%s):\n%s\n対処: 辞書ファイルには replacements: と terms: の一覧だけを書きます", path, indentLines(err.Error()))
+		return none, invalidDictionary(path, err)
 	}
 	var extra yaml.Node
 	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
 		return none, fmt.Errorf("辞書ファイルに複数の YAML 文書があります (%s)\n対処: 文書の区切り (---) を削除し、1 つの文書にまとめてください", path)
 	}
-	if file.Replacements == nil && file.Terms == nil {
-		return none, fmt.Errorf("辞書ファイルに replacements: も terms: もありません (%s)", path)
+	warnings, err := checkDictionaryKeys(&doc, path)
+	if err != nil {
+		return none, err
+	}
+	var file dictionaryFile
+	if err := doc.Decode(&file); err != nil {
+		return none, invalidDictionary(path, err)
+	}
+	if file.Replacements == nil && file.Terms == nil && file.Keep == nil {
+		return none, fmt.Errorf("辞書ファイルに replacements: も terms: も keep: もありません (%s)", path)
 	}
 	repl, err := parseEntries(file.Replacements, "replacements", path)
 	if err != nil {
@@ -211,7 +281,18 @@ func parseDictionary(raw []byte, path string) (dictionaryContent, error) {
 	if err := checkDuplicateTerms(terms); err != nil {
 		return none, err
 	}
-	return dictionaryContent{replacements: repl, terms: terms}, nil
+	keep := make([]string, len(file.Keep))
+	for i, k := range file.Keep {
+		if strings.TrimSpace(k.Value) == "" {
+			return none, fmt.Errorf("keep[%d] が空です (%s)", i, path)
+		}
+		keep[i] = k.Value
+	}
+	return dictionaryContent{replacements: repl, terms: terms, keep: keep, warnings: warnings}, nil
+}
+
+func invalidDictionary(path string, err error) error {
+	return fmt.Errorf("辞書ファイルの内容が不正です (%s):\n%s\n対処: 辞書ファイルには replacements:・terms:・keep: の一覧を書きます", path, indentLines(err.Error()))
 }
 
 // loadReplacements は transcription の置換辞書 (辞書ファイルと直接書いた置換) を読み込み、
@@ -227,6 +308,8 @@ func (t *TranscriptionSection) loadReplacements(where, configPath string) error 
 	if t.Dictionaries != nil {
 		t.dictEntries = []sourcedReplacement{}
 		t.dictTerms = []sourcedTerm{}
+		t.dictKeep = []string{}
+		t.dictWarnings = nil
 		seenPath := map[string]int{}
 		for i, d := range t.Dictionaries {
 			key := fmt.Sprintf("transcription.dictionaries[%d]", i)
@@ -247,6 +330,8 @@ func (t *TranscriptionSection) loadReplacements(where, configPath string) error 
 			}
 			t.dictEntries = append(t.dictEntries, content.replacements...)
 			t.dictTerms = append(t.dictTerms, content.terms...)
+			t.dictKeep = append(t.dictKeep, content.keep...)
+			t.dictWarnings = append(t.dictWarnings, content.warnings...)
 		}
 	}
 	return nil
@@ -315,6 +400,9 @@ func mustParseBuiltinDictionary() ([]transcript.Replacement, []glossary.Term) {
 		panic(err)
 	}
 	terms, err := parseDictionary(dictionaries.TermsJA, "(内蔵) "+dictionaries.TermsJAName)
+	if err == nil && len(tech.warnings)+len(terms.warnings) > 0 {
+		err = errors.New(strings.Join(append(tech.warnings, terms.warnings...), "\n"))
+	}
 	if err != nil {
 		panic(err)
 	}
@@ -359,7 +447,8 @@ func addBuiltinDictionary(cfg *Config) {
 }
 
 // NewReplacer は cfg の置換辞書と用語集を当てる Replacer を作る (どちらも空なら nil)。
-// 用語集の実在の語 (置き換えない語) には、内蔵の一覧を使う。
+// 読みが近いだけでは置き換えない実在の語には内蔵の一覧を、どの方法でも置き換えない語には
+// 辞書ファイルの keep を使う。
 func (c Config) NewReplacer() (*transcript.Replacer, error) {
-	return transcript.NewReplacerWithGlossary(c.Replacements, glossary.New(c.Terms, builtinGuard))
+	return transcript.NewReplacerWithGlossary(c.Replacements, glossary.New(c.Terms, builtinGuard, c.Keep))
 }

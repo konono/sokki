@@ -93,6 +93,9 @@ func runTranscribe(args []string) int {
 	if file != nil && o.configPath != "" {
 		con.Info("設定ファイル : %s", o.configPath)
 	}
+	for _, w := range file.Warnings() {
+		con.Warn("%s", w)
+	}
 	if d := describeReplacements(cfg); d != "" {
 		con.Info("置換辞書     : %s", d)
 	}

@@ -109,6 +109,9 @@ func main() {
 	if file != nil && configPath != "" {
 		con.Info("設定ファイル : %s", configPath)
 	}
+	for _, w := range file.Warnings() {
+		con.Warn("%s", w)
+	}
 	if d := describeReplacements(cfg); d != "" {
 		con.Info("置換辞書     : %s", d)
 	}
