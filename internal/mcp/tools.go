@@ -52,7 +52,7 @@ func toolDefs() []toolDef {
 					"省略時は選択したprofileまたは通常設定の output.directory、なければ transcripts"),
 				"language": str("認識する言語 (ja / en / auto)。省略時は設定に従う"),
 				"device":   str("入力デバイス名。省略時は設定に従う"),
-				"auto_summary": map[string]any{"type": "boolean", "description": "会議ボードを発言から自動更新するか (profile指定時の省略値はprofileに従い、profileなしの省略値は有効)。" +
+				"auto_summary": map[string]any{"type": "boolean", "description": "会議ボードを発言から自動更新するか (省略時は設定ファイルの summary.enabled。profile指定時はprofileを重ねた値。どちらにも無ければ無効)。" +
 					"有効にすると会議テキストが AI プロバイダーへ送られる"},
 				"summary_provider": str("自動要約に使う AI (claude / ollama)。省略時は選択profileまたは通常設定に従う"),
 			}),

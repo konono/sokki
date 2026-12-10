@@ -73,6 +73,8 @@ func resolve(base, parsed Config, fs *flag.FlagSet, file, selected *File) Config
 		out.FinalStrategy = DefaultFinalStrategy(out.Backend)
 	}
 
+	out.AutoSummarySet = explicit["auto-summary"] || file.setsAutoSummary() || selected.setsAutoSummary()
+
 	// YAML に無い (CLI 専用の) 設定は、解析後の値をそのまま使う。
 	out.ShowInterim = parsed.ShowInterim
 	out.Threads = parsed.Threads
@@ -118,6 +120,15 @@ func ValidateLLMFlags(fs *flag.FlagSet) error {
 		}
 	}
 	return nil
+}
+
+// setsAutoSummary は設定ファイル (またはその profile) が summary.enabled を指定したか。
+func (f *File) setsAutoSummary() bool {
+	if f == nil || f.Summary == nil {
+		return false
+	}
+	_, ok := f.Summary.Enabled.get()
+	return ok
 }
 
 // setsFinalStrategy は設定ファイル (またはその profile) が final_strategy を指定したか。

@@ -98,6 +98,9 @@ func main() {
 	if cfg.EnableAI && cfg.MuxSession == "" {
 		cfg.MuxSession = session.CurrentMuxSession()
 	}
+	if !flagSet(fs, "board") {
+		cfg.ShowBoard = config.DefaultShowBoard(cfg)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -118,6 +121,10 @@ func main() {
 	if d := describeTerms(cfg); d != "" {
 		con.Info("用語集       : %s", d)
 	}
+	// 自動要約は既定で無効。以前は既定で有効だったので、明示していない人には有効にする方法を示す。
+	if !cfg.AutoSummary && !cfg.AutoSummarySet {
+		con.Info("%s", autoSummaryOffHint)
+	}
 	// 既定の Cohere 環境が無ければ、端末で手動起動したときだけ確認して用意する
 	// (AI から起動された場合は応答する人がいないので、案内して終了する)。
 	interactive := !cfg.EnableAI && isTerminal(os.Stdin) && isTerminal(os.Stderr)
@@ -132,6 +139,9 @@ func main() {
 		os.Exit(1)
 	}
 }
+
+// autoSummaryOffHint は自動要約を明示していないときの起動時の案内。
+const autoSummaryOffHint = "自動要約は無効です (有効にするには設定ファイルに summary.enabled: true、または --auto-summary)"
 
 // rootOptions は録音 (サブコマンドなし) だけのフラグ。
 type rootOptions struct {
@@ -156,9 +166,10 @@ func newRootFlagSet(cfg *config.Config, o *rootOptions) *flag.FlagSet {
 	fs.StringVar(&cfg.SessionID, "session-id", "", "会議 ID (省略時は開始時刻から生成)")
 	fs.StringVar(&cfg.MuxSession, "mux-session", "",
 		"Zellij / tmux のセッション識別子 (省略時は環境から判定)")
-	fs.BoolVar(&cfg.ShowBoard, "board", cfg.ShowBoard, "pane 内に会議ボードを表示する")
+	fs.BoolVar(&cfg.ShowBoard, "board", cfg.ShowBoard,
+		"pane 内に会議ボードを表示する (既定: 自動要約か AI 連携が有効なときだけ表示)")
 	fs.BoolVar(&cfg.AutoSummary, "auto-summary", cfg.AutoSummary,
-		"確定した発言から会議ボードを自動更新する (AI を呼ぶ)")
+		"確定した発言から会議ボードを自動更新する (会議テキストを AI へ送る。既定: 無効)")
 	fs.DurationVar(&cfg.InterimAfter, "interim-after", cfg.InterimAfter,
 		"発話開始から最初の暫定表示までの時間")
 	fs.DurationVar(&cfg.InterimInterval, "interim-interval", cfg.InterimInterval,

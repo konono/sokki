@@ -149,13 +149,13 @@ func (l *PaneLauncher) commandLine(id string, opt LaunchOptions) string {
 	if opt.Device != "" {
 		parts = append(parts, "--device", shellQuote(opt.Device))
 	}
-	// 明示的に要約を無効にした場合も CLI の既定値で再有効化されないようにする。
-	if opt.AutoSummary {
-		if opt.Profile == "" || opt.AutoSummarySpecified {
+	// AI が auto_summary を明示したときだけ渡す。省略時は録音 CLI が設定ファイル
+	// (と profile) から同じ規則で決める (MCP 側の省略値と一致する)。渡すと明示扱いになり、
+	// 録音 pane の「自動要約は無効です」の案内も出なくなる。
+	if opt.AutoSummarySpecified {
+		if opt.AutoSummary {
 			parts = append(parts, "--auto-summary")
-		}
-	} else {
-		if opt.Profile == "" || opt.AutoSummarySpecified {
+		} else {
 			parts = append(parts, "--auto-summary=false")
 		}
 	}
