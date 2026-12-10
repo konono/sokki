@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/konono/sokki/internal/config"
+	"github.com/konono/sokki/internal/glossary"
 	"github.com/konono/sokki/internal/transcript"
 	"github.com/konono/sokki/internal/ui"
 	"github.com/konono/sokki/internal/vad"
@@ -53,5 +54,33 @@ func TestTranscribeLoopAppliesReplacements(t *testing.T) {
 	}
 	if strings.Contains(string(data), "クバネティス") {
 		t.Fatalf("original spelling must not be saved:\n%s", data)
+	}
+}
+
+// 用語集 (読みが近い語も直す) は置換辞書のあとに当たり、保存行に反映される。
+func TestTranscribeLoopAppliesGlossary(t *testing.T) {
+	cfg := config.Default()
+	cfg.FinalStrategy = config.FinalWhole
+	cfg.Replacements = []transcript.Replacement{{From: "えーと、", To: ""}}
+	cfg.Terms = []glossary.Term{{Term: "Kubernetes", Readings: []string{"クバネティス"}}}
+	fake := &fakeTranscriber{texts: []string{"えーと、クーバネテスを更新します"}}
+	start := time.Date(2026, 12, 8, 10, 0, 0, 0, time.Local)
+	writer, err := transcript.New(t.TempDir(), start)
+	if err != nil {
+		t.Fatal(err)
+	}
+	events := make(chan vad.Event, 1)
+	events <- vad.Event{Kind: vad.Final, Audio: make([]int16, config.SampleRate), Start: 0, End: time.Second}
+	close(events)
+	transcribeLoop(context.Background(), cfg, fake, writer, &view{con: ui.NewWith(os.Stderr, false)}, events, nil, "")
+	if err := writer.Close(start.Add(time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(writer.Path())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(data), "Kubernetesを更新します") || strings.Contains(string(data), "えーと") {
+		t.Fatalf("用語集が当たっていない:\n%s", data)
 	}
 }

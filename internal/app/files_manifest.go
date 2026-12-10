@@ -243,6 +243,7 @@ func recognitionFingerprint(cfg config.Config, modelPath string) string {
 		Backend, Model, ModelStamp, Language, FinalStrategy, Prompt string
 		Runtime, ServerURL, ServerBin                               string
 		Replacements                                                any
+		Terms                                                       any
 		SilenceHangover, MinSpeech, MaxSegment                      time.Duration
 		SplitSearch, Preroll, VADMinVoiced                          time.Duration
 		VADFloorRatio, VADAbsThreshold                              float64
@@ -252,7 +253,7 @@ func recognitionFingerprint(cfg config.Config, modelPath string) string {
 		TranslateURL                                                string
 	}{
 		Backend: cfg.Backend, Model: modelPath, ModelStamp: pathStamp(modelPath), Language: cfg.Language,
-		FinalStrategy: cfg.FinalStrategy, Prompt: cfg.InitialPrompt, Replacements: cfg.Replacements,
+		FinalStrategy: cfg.FinalStrategy, Prompt: cfg.InitialPrompt, Replacements: cfg.Replacements, Terms: cfg.Terms,
 		SilenceHangover: cfg.SilenceHangover, MinSpeech: cfg.MinSpeech, MaxSegment: cfg.MaxSegment,
 		SplitSearch: cfg.SplitSearch, Preroll: cfg.Preroll, VADMinVoiced: cfg.VADMinVoiced,
 		VADFloorRatio: cfg.VADFloorRatio, VADAbsThreshold: cfg.VADAbsThreshold,

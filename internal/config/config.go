@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/konono/sokki/internal/glossary"
 	"github.com/konono/sokki/internal/transcript"
 )
 
@@ -75,6 +76,11 @@ type Config struct {
 	BuiltinDictionary bool
 	// BuiltinReplacements は Replacements のうち内蔵辞書から入った件数 (表示用)。
 	BuiltinReplacements int
+	// Terms は用語集 (辞書ファイルの terms + 内蔵の用語集)。読みが近い認識結果も直す。
+	// 内蔵の用語集は Resolve で加える。
+	Terms []glossary.Term
+	// BuiltinTerms は Terms のうち内蔵の用語集から入った語数 (表示用)。
+	BuiltinTerms int
 	// 設定ファイルの層を重ねるときに、キーごとに上書きするための内訳。
 	dictReplacements   []sourcedReplacement
 	inlineReplacements []sourcedReplacement

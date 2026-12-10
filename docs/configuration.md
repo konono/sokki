@@ -41,7 +41,7 @@ transcription:
   # Cohere を自分で用意した環境で使う場合のみ絶対パスで指定 (省略時は sokki setup の環境)
   # cohere_python: "/Users/you/.venvs/sokki-cohere/bin/python"
   # cohere_model: "/Users/you/models/cohere-transcribe-2.0"
-  # 置換辞書 (下記「固有名詞を直す（置換辞書）」)
+  # 置換辞書と用語集 (下記「固有名詞を直す（置換辞書）」)
   # dictionaries:
   #   - ~/.config/sokki/dictionaries/private.yaml
   # replacements:
@@ -78,12 +78,16 @@ transcription:
       to: ""
 ```
 
-辞書ファイルには `replacements:` の一覧だけを書きます。
+辞書ファイルには `replacements:`（置換）と `terms:`（用語集、下記「読みで直す（用語集）」）を書きます。
+どちらか一方だけでも構いません。
 
 ```yaml
 replacements:
   - from: "エーシー商事"
     to: "AC商事"
+terms:
+  - term: "AC商事"
+    readings: ["エーシーショウジ"]
 ```
 
 - 画面表示・保存・要約・翻訳のすべてに、置換後の文が使われます（音声は対象外）。
@@ -96,20 +100,52 @@ replacements:
 - profile は `dictionaries` と `replacements` をそれぞれ丸ごと置き換えます。たとえば profile に
   `dictionaries` だけを書くと、辞書ファイルの一覧は profile のものになり、`replacements` は共通の設定を引き継ぎます
   （`dictionaries: []` / `replacements: []` で無効化）。
-- 録音と `sokki transcribe` の開始時に、使う辞書の件数を表示します（例: `置換辞書     : 内蔵 105 件 + 設定 31 件`）。
+- 録音と `sokki transcribe` の開始時に、使う辞書の件数を表示します（例: `置換辞書     : 内蔵 105 件 + 設定 31 件`、
+  `用語集       : 内蔵 445 語 + 設定 5 語`）。
+
+#### 読みで直す（用語集）
+
+置換辞書は書いたとおりに一致した部分しか直せないので、「クバネティス」「クーベネテス」「クバネテス」のように
+認識のたびに少しずつ違う語は、すべてを書き並べる必要があります。用語集は、正しい表記と読みを書いておくと、
+**読みが近い認識結果も**その表記に直します。
+
+```yaml
+terms:
+  - term: "Kubernetes"
+    readings: ["クバネティス", "クーバネティス"]
+  - term: "MetalLB"
+    readings: ["メタルエルビー"]       # 「メタルLB」(英字はアルファベットの読みにして比べる) も直る
+  - term: "vLLM"
+    readings: ["ブイエルエルエム"]
+```
+
+- 置換辞書のあとに当てます。画面表示・保存・要約・翻訳のすべてに、直したあとの文が使われます。
+- 認識結果の「カタカナ・英数字のかたまり」を、読みの拍ごとに比べます。シ/チ、フ/プ のような近い音や、
+  長音（ー）・促音（ッ）の有無は小さな違いとして扱います。読みが長いほど、大きな違いまで許します
+  （3 拍以下は完全一致のみ）。2 拍以下の読みは誤りが多いので使いません。
+- かたまりの先頭が読みと一致すれば、そこだけ直します（「クバネティスクラスター」→「Kubernetesクラスター」）。
+- 英大文字・数字だけの用語（OCP、H100 など）と、英単語を含むかたまりは、完全一致のときだけ直します。
+- 読みが近くても、実在の語（「スケジュール」「パイロット」「テラターム」など、内蔵の一覧
+  [`dictionaries/guard-ja.txt`](../dictionaries/guard-ja.txt)）が認識されたときは直しません。
+- `term` と同じ読みは書く必要がありません（そのまま出てきた場合は直す必要がないため）。
+- 同じ読みが複数の用語にあれば、先に書いた用語を使います。自分の辞書の用語は内蔵の用語集より先に使われます。
+- `term` が重複していると、どこの何件目と重なったかを示してエラーになります。
+- 用語集は辞書ファイルにだけ書けます（設定ファイルに直接は書けません）。profile の `dictionaries` は用語集も置き換えます。
 
 #### 内蔵の辞書
 
-sokki には [`dictionaries/tech-ja.yaml`](../dictionaries/tech-ja.yaml) が内蔵されています。
+sokki には置換辞書 [`dictionaries/tech-ja.yaml`](../dictionaries/tech-ja.yaml) と
+用語集 [`dictionaries/terms-ja.yaml`](../dictionaries/terms-ja.yaml) が内蔵されています。
 実際の会議で見つかった、Red Hat・OpenShift・Kubernetes・Claude Code などの製品名と、一般の用語の誤認識を集めたものです。
 製品名は英語表記にそろえます（例: オープンシフト → OpenShift）。辞書は実行ファイルに入っているので、
 `sokki update` で sokki を更新すると辞書も新しくなります。
 
 - **内蔵の語を直す**: 辞書ファイルか `replacements` に同じ `from` を書くと、内蔵の語の代わりにそちらを使います（エラーにはなりません）。
+  用語集も同じで、辞書ファイルの `terms` に同じ `term` を書くと、内蔵の読みの代わりにそちらの読みを使います。
 - **内蔵の語を止める**: `to` に `from` と同じ語を書きます（例: `from: "アンソロピック"` / `to: "アンソロピック"`）。
-- **内蔵の辞書を使わない**: `transcription.builtin_dictionary: false`。profile ごとにも切り替えられます。
+- **内蔵の辞書を使わない**: `transcription.builtin_dictionary: false`（置換辞書と用語集の両方）。profile ごとにも切り替えられます。
 
-足したい語がある場合は、リポジトリの `dictionaries/tech-ja.yaml` への PR を歓迎します（顧客名など手元だけの語は自分の辞書ファイルへ）。
+足したい語がある場合は、リポジトリの `dictionaries/tech-ja.yaml`・`dictionaries/terms-ja.yaml` への PR を歓迎します（顧客名など手元だけの語は自分の辞書ファイルへ）。
 
 ### 優先順位
 

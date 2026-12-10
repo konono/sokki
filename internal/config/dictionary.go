@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/konono/sokki/dictionaries"
+	"github.com/konono/sokki/internal/glossary"
 	"github.com/konono/sokki/internal/transcript"
 	"gopkg.in/yaml.v3"
 )
@@ -24,9 +25,13 @@ import (
 // 実際に使う辞書は「辞書ファイル (書いた順) + 直接書いた置換」。from が重複していれば、
 // どちらを使うか分からないのでエラーにする (両方の出どころを示す)。
 //
-// これとは別に、内蔵辞書 (dictionaries.TechJA) を既定で使う (transcription.builtin_dictionary:
+// 辞書ファイルには terms: (用語集: 正しい表記と読みの一覧) も書ける。用語集は置換のあとに当て、
+// 読みが近い認識結果も直す (internal/glossary)。term の重複もエラーにする。
+//
+// これとは別に、内蔵辞書 (dictionaries.TechJA と、用語集 dictionaries.TermsJA) を既定で使う (transcription.builtin_dictionary:
 // false で無効)。内蔵辞書と同じ from を辞書ファイルや replacements に書いた場合は、
 // 書いた方を使う (内蔵辞書の語を直す・止める手段。to に from と同じ語を書けば止められる)。
+// 用語集も同じで、内蔵の用語集と同じ term を書けば、書いた方の読みを使う。
 // profile はキーごとに上書きする (profile の dictionaries は root の dictionaries を、
 // profile の replacements は root の replacements を丸ごと置き換える)。
 
@@ -36,9 +41,73 @@ type sourcedReplacement struct {
 	source string
 }
 
+// sourcedTerm は用語集の 1 語と、その出どころ (エラー表示用)。
+type sourcedTerm struct {
+	glossary.Term
+	source string
+}
+
 // dictionaryFile は辞書ファイルの構造。
 type dictionaryFile struct {
 	Replacements []replacementEntry `yaml:"replacements"`
+	Terms        []termEntry        `yaml:"terms"`
+}
+
+// termEntry は用語集の 1 語。
+type termEntry struct {
+	Term     *strValue  `yaml:"term"`
+	Readings []strValue `yaml:"readings"`
+}
+
+// dictionaryContent は辞書ファイル 1 つの中身 (検証済み)。
+type dictionaryContent struct {
+	replacements []sourcedReplacement
+	terms        []sourcedTerm
+}
+
+// parseTerms は terms の一覧を検証して取り出す。
+func parseTerms(entries []termEntry, where string) ([]sourcedTerm, error) {
+	out := make([]sourcedTerm, 0, len(entries))
+	for i, e := range entries {
+		k := fmt.Sprintf("terms[%d]", i)
+		term, ok := e.Term.get()
+		if !ok || strings.TrimSpace(term) == "" {
+			return nil, fmt.Errorf("%s.term を指定してください (%s)", k, where)
+		}
+		if len(e.Readings) == 0 {
+			return nil, fmt.Errorf("%s.readings を指定してください (%s): 読みを 1 つ以上書きます (例: readings: [\"クバネティス\"])", k, where)
+		}
+		readings := make([]string, len(e.Readings))
+		for j, r := range e.Readings {
+			if strings.TrimSpace(r.Value) == "" {
+				return nil, fmt.Errorf("%s.readings[%d] が空です (%s)", k, j, where)
+			}
+			readings[j] = r.Value
+		}
+		out = append(out, sourcedTerm{glossary.Term{Term: term, Readings: readings}, fmt.Sprintf("%s の %s", where, k)})
+	}
+	return out, nil
+}
+
+// checkDuplicateTerms は term の重複を、両方の出どころを付けたエラーにする。
+func checkDuplicateTerms(entries []sourcedTerm) error {
+	seen := make(map[string]string, len(entries))
+	for _, e := range entries {
+		if prev, ok := seen[e.Term.Term]; ok {
+			return fmt.Errorf("用語集の term %q が重複しています: %s と %s\n対処: どちらか一方を削除するか、readings を 1 つにまとめてください",
+				e.Term.Term, prev, e.source)
+		}
+		seen[e.Term.Term] = e.source
+	}
+	return nil
+}
+
+func plainTerms(entries []sourcedTerm) []glossary.Term {
+	out := make([]glossary.Term, len(entries))
+	for i, e := range entries {
+		out[i] = e.Term
+	}
+	return out
 }
 
 // parseEntries は replacements の一覧を検証して取り出す。
@@ -101,36 +170,48 @@ func resolveDictionaryPath(p, configPath string) (string, error) {
 }
 
 // loadDictionaryFile は辞書ファイルを厳格に読み込む。
-func loadDictionaryFile(path string) ([]sourcedReplacement, error) {
+func loadDictionaryFile(path string) (dictionaryContent, error) {
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
-			return nil, fmt.Errorf("辞書ファイルが見つかりません: %s\n対処: transcription.dictionaries のパスを確認してください (相対パスは設定ファイルのあるディレクトリが基準)", path)
+			return dictionaryContent{}, fmt.Errorf("辞書ファイルが見つかりません: %s\n対処: transcription.dictionaries のパスを確認してください (相対パスは設定ファイルのあるディレクトリが基準)", path)
 		}
-		return nil, fmt.Errorf("辞書ファイルを開けません (%s): %w", path, err)
+		return dictionaryContent{}, fmt.Errorf("辞書ファイルを開けません (%s): %w", path, err)
 	}
 	return parseDictionary(raw, path)
 }
 
-// parseDictionary は辞書ファイルの内容を厳格に解釈する。name はエラー表示用。
-func parseDictionary(raw []byte, path string) ([]sourcedReplacement, error) {
+// parseDictionary は辞書ファイルの内容を厳格に解釈する。path はエラー表示用。
+func parseDictionary(raw []byte, path string) (dictionaryContent, error) {
 	var file dictionaryFile
+	var none dictionaryContent
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	dec.KnownFields(true)
 	if err := dec.Decode(&file); err != nil {
 		if errors.Is(err, io.EOF) {
-			return nil, fmt.Errorf("辞書ファイルが空です (%s)\n対処: replacements: の一覧を書いてください", path)
+			return none, fmt.Errorf("辞書ファイルが空です (%s)\n対処: replacements: または terms: の一覧を書いてください", path)
 		}
-		return nil, fmt.Errorf("辞書ファイルの内容が不正です (%s):\n%s\n対処: 辞書ファイルには replacements: の一覧だけを書きます", path, indentLines(err.Error()))
+		return none, fmt.Errorf("辞書ファイルの内容が不正です (%s):\n%s\n対処: 辞書ファイルには replacements: と terms: の一覧だけを書きます", path, indentLines(err.Error()))
 	}
 	var extra yaml.Node
 	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
-		return nil, fmt.Errorf("辞書ファイルに複数の YAML 文書があります (%s)\n対処: 文書の区切り (---) を削除し、1 つの文書にまとめてください", path)
+		return none, fmt.Errorf("辞書ファイルに複数の YAML 文書があります (%s)\n対処: 文書の区切り (---) を削除し、1 つの文書にまとめてください", path)
 	}
-	if file.Replacements == nil {
-		return nil, fmt.Errorf("辞書ファイルに replacements: がありません (%s)", path)
+	if file.Replacements == nil && file.Terms == nil {
+		return none, fmt.Errorf("辞書ファイルに replacements: も terms: もありません (%s)", path)
 	}
-	return parseEntries(file.Replacements, "replacements", path)
+	repl, err := parseEntries(file.Replacements, "replacements", path)
+	if err != nil {
+		return none, err
+	}
+	terms, err := parseTerms(file.Terms, path)
+	if err != nil {
+		return none, err
+	}
+	if err := checkDuplicateTerms(terms); err != nil {
+		return none, err
+	}
+	return dictionaryContent{replacements: repl, terms: terms}, nil
 }
 
 // loadReplacements は transcription の置換辞書 (辞書ファイルと直接書いた置換) を読み込み、
@@ -145,6 +226,7 @@ func (t *TranscriptionSection) loadReplacements(where, configPath string) error 
 	}
 	if t.Dictionaries != nil {
 		t.dictEntries = []sourcedReplacement{}
+		t.dictTerms = []sourcedTerm{}
 		seenPath := map[string]int{}
 		for i, d := range t.Dictionaries {
 			key := fmt.Sprintf("transcription.dictionaries[%d]", i)
@@ -159,11 +241,12 @@ func (t *TranscriptionSection) loadReplacements(where, configPath string) error 
 				return fmt.Errorf("transcription.dictionaries[%d] と [%d] は同じファイルです: %s (%s)", j, i, p, where)
 			}
 			seenPath[p] = i
-			entries, err := loadDictionaryFile(p)
+			content, err := loadDictionaryFile(p)
 			if err != nil {
 				return err
 			}
-			t.dictEntries = append(t.dictEntries, entries...)
+			t.dictEntries = append(t.dictEntries, content.replacements...)
+			t.dictTerms = append(t.dictTerms, content.terms...)
 		}
 	}
 	return nil
@@ -177,7 +260,26 @@ func (f *File) loadReplacements(where, configPath string) error {
 	if err := f.Transcription.loadReplacements(where, configPath); err != nil {
 		return err
 	}
-	return checkDuplicates(effectiveReplacements(f.Transcription, nil))
+	return checkEffective(f.Transcription, nil)
+}
+
+// checkEffective は root と profile (nil 可) を重ねたときの from・term の重複を検証する。
+func checkEffective(root, selected *TranscriptionSection) error {
+	if err := checkDuplicates(effectiveReplacements(root, selected)); err != nil {
+		return err
+	}
+	return checkDuplicateTerms(effectiveTerms(root, selected))
+}
+
+// effectiveTerms は root と profile (nil 可) を重ねたときの用語集 (辞書ファイルの terms) を返す。
+func effectiveTerms(root, selected *TranscriptionSection) []sourcedTerm {
+	var terms []sourcedTerm
+	for _, t := range []*TranscriptionSection{root, selected} {
+		if t != nil && t.Dictionaries != nil {
+			terms = t.dictTerms
+		}
+	}
+	return terms
 }
 
 // effectiveReplacements は root と profile (nil 可) を重ねたときの置換辞書を返す。
@@ -197,24 +299,34 @@ func effectiveReplacements(root, selected *TranscriptionSection) []sourcedReplac
 	return append(append([]sourcedReplacement{}, dicts...), inline...)
 }
 
-// builtinEntries は内蔵辞書。同梱の辞書が壊れていればテストで分かる (TestBuiltinDictionary)。
-var builtinEntries = mustParseBuiltinDictionary()
+// builtinEntries は内蔵辞書、builtinTerms と builtinGuard は内蔵の用語集。
+// 同梱の辞書が壊れていればテストで分かる (TestBuiltinDictionary)。
+var (
+	builtinEntries, builtinTerms = mustParseBuiltinDictionary()
+	builtinGuard                 = strings.Fields(string(dictionaries.GuardJA))
+)
 
-func mustParseBuiltinDictionary() []transcript.Replacement {
-	entries, err := parseDictionary(dictionaries.TechJA, "(内蔵) "+dictionaries.TechJAName)
+func mustParseBuiltinDictionary() ([]transcript.Replacement, []glossary.Term) {
+	tech, err := parseDictionary(dictionaries.TechJA, "(内蔵) "+dictionaries.TechJAName)
 	if err == nil {
-		err = checkDuplicates(entries)
+		err = checkDuplicates(tech.replacements)
 	}
 	if err != nil {
 		panic(err)
 	}
-	return plainReplacements(entries)
+	terms, err := parseDictionary(dictionaries.TermsJA, "(内蔵) "+dictionaries.TermsJAName)
+	if err != nil {
+		panic(err)
+	}
+	return plainReplacements(tech.replacements), plainTerms(terms.terms)
 }
 
-// addBuiltinDictionary は cfg.BuiltinDictionary なら内蔵辞書を cfg.Replacements に加える。
-// 辞書ファイルや replacements に同じ from があれば、そちらを使う (内蔵辞書の語は使わない)。
+// addBuiltinDictionary は cfg.BuiltinDictionary なら内蔵辞書を cfg.Replacements に、
+// 内蔵の用語集を cfg.Terms に加える。辞書ファイルや replacements に同じ from・term があれば、
+// そちらを使う (内蔵辞書の語は使わない)。
 func addBuiltinDictionary(cfg *Config) {
 	cfg.BuiltinReplacements = 0
+	cfg.BuiltinTerms = 0
 	if !cfg.BuiltinDictionary {
 		return
 	}
@@ -230,4 +342,24 @@ func addBuiltinDictionary(cfg *Config) {
 	}
 	cfg.BuiltinReplacements = len(merged)
 	cfg.Replacements = append(merged, cfg.Replacements...)
+
+	// 用語集は同じ読みなら先に書いた語を使うので、設定の用語を先に置く。
+	userTerms := make(map[string]bool, len(cfg.Terms))
+	for _, t := range cfg.Terms {
+		userTerms[t.Term] = true
+	}
+	terms := append(make([]glossary.Term, 0, len(cfg.Terms)+len(builtinTerms)), cfg.Terms...)
+	for _, t := range builtinTerms {
+		if !userTerms[t.Term] {
+			terms = append(terms, t)
+			cfg.BuiltinTerms++
+		}
+	}
+	cfg.Terms = terms
+}
+
+// NewReplacer は cfg の置換辞書と用語集を当てる Replacer を作る (どちらも空なら nil)。
+// 用語集の実在の語 (置き換えない語) には、内蔵の一覧を使う。
+func (c Config) NewReplacer() (*transcript.Replacer, error) {
+	return transcript.NewReplacerWithGlossary(c.Replacements, glossary.New(c.Terms, builtinGuard))
 }

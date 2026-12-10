@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/konono/sokki/internal/glossary"
 	"github.com/konono/sokki/internal/transcript"
 )
 
@@ -151,17 +152,21 @@ func TestDictionariesRejects(t *testing.T) {
 		files map[string]string
 		want  string
 	}{
-		"ファイルが無い":          {map[string]string{"config.yaml": "transcription:\n  dictionaries: [nope.yaml]\n"}, "辞書ファイルが見つかりません"},
-		"空のパス":             {map[string]string{"config.yaml": "transcription:\n  dictionaries: [\" \"]\n"}, "transcription.dictionaries[0]"},
-		"同じファイル 2 回":       {map[string]string{"a.yaml": dict("x", "1"), "config.yaml": "transcription:\n  dictionaries: [a.yaml, ./a.yaml]\n"}, "同じファイル"},
-		"値なし":              {map[string]string{"config.yaml": "transcription:\n  dictionaries:\n"}, "dictionaries"},
-		"配列でない":            {map[string]string{"config.yaml": "transcription:\n  dictionaries: a.yaml\n"}, "config.yaml"},
-		"空の辞書ファイル":         {map[string]string{"a.yaml": "", "config.yaml": "transcription:\n  dictionaries: [a.yaml]\n"}, "辞書ファイルが空です"},
-		"replacements が無い": {map[string]string{"a.yaml": "{}\n", "config.yaml": "transcription:\n  dictionaries: [a.yaml]\n"}, "replacements: がありません"},
-		"辞書に未知のキー":         {map[string]string{"a.yaml": "dictionaries: [b.yaml]\nreplacements: []\n", "config.yaml": "transcription:\n  dictionaries: [a.yaml]\n"}, "辞書ファイルの内容が不正です"},
-		"辞書に to が無い":       {map[string]string{"a.yaml": "replacements:\n  - from: \"x\"\n", "config.yaml": "transcription:\n  dictionaries: [a.yaml]\n"}, `to: ""`},
-		"辞書に複数文書":          {map[string]string{"a.yaml": dict("x", "1") + "---\n" + dict("y", "2"), "config.yaml": "transcription:\n  dictionaries: [a.yaml]\n"}, "複数の YAML 文書"},
-		"profile の辞書が無い":   {map[string]string{"config.yaml": "profile:\n  work:\n    transcription:\n      dictionaries: [nope.yaml]\n"}, "辞書ファイルが見つかりません"},
+		"ファイルが無い":                  {map[string]string{"config.yaml": "transcription:\n  dictionaries: [nope.yaml]\n"}, "辞書ファイルが見つかりません"},
+		"空のパス":                     {map[string]string{"config.yaml": "transcription:\n  dictionaries: [\" \"]\n"}, "transcription.dictionaries[0]"},
+		"同じファイル 2 回":               {map[string]string{"a.yaml": dict("x", "1"), "config.yaml": "transcription:\n  dictionaries: [a.yaml, ./a.yaml]\n"}, "同じファイル"},
+		"値なし":                      {map[string]string{"config.yaml": "transcription:\n  dictionaries:\n"}, "dictionaries"},
+		"配列でない":                    {map[string]string{"config.yaml": "transcription:\n  dictionaries: a.yaml\n"}, "config.yaml"},
+		"空の辞書ファイル":                 {map[string]string{"a.yaml": "", "config.yaml": "transcription:\n  dictionaries: [a.yaml]\n"}, "辞書ファイルが空です"},
+		"replacements も terms も無い": {map[string]string{"a.yaml": "{}\n", "config.yaml": "transcription:\n  dictionaries: [a.yaml]\n"}, "replacements: も terms: もありません"},
+		"term が無い":                 {map[string]string{"a.yaml": "terms:\n  - readings: [\"ア\"]\n", "config.yaml": "transcription:\n  dictionaries: [a.yaml]\n"}, "terms[0].term を指定してください"},
+		"readings が無い":             {map[string]string{"a.yaml": "terms:\n  - term: \"X\"\n", "config.yaml": "transcription:\n  dictionaries: [a.yaml]\n"}, "terms[0].readings を指定してください"},
+		"読みが空":                     {map[string]string{"a.yaml": "terms:\n  - term: \"X\"\n    readings: [\"エックス\", \" \"]\n", "config.yaml": "transcription:\n  dictionaries: [a.yaml]\n"}, "terms[0].readings[1] が空です"},
+		"読みが文字列でない":                {map[string]string{"a.yaml": "terms:\n  - term: \"X\"\n    readings: \"エックス\"\n", "config.yaml": "transcription:\n  dictionaries: [a.yaml]\n"}, "辞書ファイルの内容が不正です"},
+		"辞書に未知のキー":                 {map[string]string{"a.yaml": "dictionaries: [b.yaml]\nreplacements: []\n", "config.yaml": "transcription:\n  dictionaries: [a.yaml]\n"}, "辞書ファイルの内容が不正です"},
+		"辞書に to が無い":               {map[string]string{"a.yaml": "replacements:\n  - from: \"x\"\n", "config.yaml": "transcription:\n  dictionaries: [a.yaml]\n"}, `to: ""`},
+		"辞書に複数文書":                  {map[string]string{"a.yaml": dict("x", "1") + "---\n" + dict("y", "2"), "config.yaml": "transcription:\n  dictionaries: [a.yaml]\n"}, "複数の YAML 文書"},
+		"profile の辞書が無い":           {map[string]string{"config.yaml": "profile:\n  work:\n    transcription:\n      dictionaries: [nope.yaml]\n"}, "辞書ファイルが見つかりません"},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -240,8 +245,8 @@ func TestShippedDictionariesLoad(t *testing.T) {
 		f := mustLoad(t, "transcription:\n  dictionaries:\n    - \""+filepath.ToSlash(abs)+"\"\n")
 		cfg := Default()
 		f.Apply(&cfg)
-		if len(cfg.Replacements) == 0 {
-			t.Fatalf("%s: 置換が 0 件", p)
+		if len(cfg.Replacements)+len(cfg.Terms) == 0 {
+			t.Fatalf("%s: 置換も用語も 0 件", p)
 		}
 		if _, err := transcript.NewReplacer(cfg.Replacements); err != nil {
 			t.Fatalf("%s: %v", p, err)
@@ -350,5 +355,130 @@ profile:
 	}
 	if _, err := Load(writeConfig(t, "transcription:\n  builtin_dictionary: \"no\"\n"), true); err == nil {
 		t.Fatal("真偽値以外を受け付けた")
+	}
+}
+
+func terms(pairs ...string) string {
+	var b strings.Builder
+	b.WriteString("terms:\n")
+	for i := 0; i < len(pairs); i += 2 {
+		b.WriteString("  - term: \"" + pairs[i] + "\"\n    readings: [\"" + pairs[i+1] + "\"]\n")
+	}
+	return b.String()
+}
+
+func termNames(ts []glossary.Term) string {
+	var s []string
+	for _, t := range ts {
+		s = append(s, t.Term)
+	}
+	return strings.Join(s, ",")
+}
+
+// 辞書ファイルには replacements と terms を一緒に書ける。profile の dictionaries は terms も置き換える。
+func TestDictionaryTerms(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"both.yaml":  dict("ソッキ", "sokki") + terms("Zellij", "ゼリッジ"),
+		"terms.yaml": terms("panecom", "ペインコム"),
+		"config.yaml": `
+transcription:
+  dictionaries: [both.yaml, terms.yaml]
+profile:
+  other:
+    transcription:
+      dictionaries: [terms.yaml]
+`,
+	})
+	path := filepath.Join(dir, "config.yaml")
+	f, err := Load(path, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := Default()
+	f.Apply(&cfg)
+	if got := froms(cfg.Replacements); got != "ソッキ>sokki" {
+		t.Errorf("replacements = %s", got)
+	}
+	if got := termNames(cfg.Terms); got != "Zellij,panecom" {
+		t.Errorf("terms = %s", got)
+	}
+	cfg = Default()
+	if err := f.ApplySelected(&cfg, "other", path); err != nil {
+		t.Fatal(err)
+	}
+	if got := termNames(cfg.Terms); got != "panecom" || len(cfg.Replacements) != 0 {
+		t.Errorf("profile: terms = %s, replacements = %d", got, len(cfg.Replacements))
+	}
+}
+
+// term の重複は、どのファイルの何件目かを両方示してエラーにする。
+func TestDictionaryTermsDuplicate(t *testing.T) {
+	for name, files := range map[string]map[string]string{
+		"1 つのファイルの中": {"a.yaml": terms("X", "エックス", "X", "エクス"), "config.yaml": "transcription:\n  dictionaries: [a.yaml]\n"},
+		"ファイル同士":     {"a.yaml": terms("X", "エックス"), "b.yaml": terms("Y", "ワイ", "X", "エクス"), "config.yaml": "transcription:\n  dictionaries: [a.yaml, b.yaml]\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			dir := t.TempDir()
+			writeFiles(t, dir, files)
+			_, err := Load(filepath.Join(dir, "config.yaml"), true)
+			if err == nil || !strings.Contains(err.Error(), `用語集の term "X" が重複しています`) || !strings.Contains(err.Error(), "terms[1]") {
+				t.Fatalf("err = %v", err)
+			}
+		})
+	}
+}
+
+// 内蔵の用語集は既定で使われ、設定と同じ term なら設定の方を先に使う。
+// builtin_dictionary: false なら使わない。
+func TestBuiltinTerms(t *testing.T) {
+	if len(builtinTerms) < 300 || len(builtinGuard) < 1000 {
+		t.Fatalf("内蔵の用語集が少なすぎる: %d 語 / 置き換えない語 %d", len(builtinTerms), len(builtinGuard))
+	}
+	cfg := resolveWith(t, nil, "")
+	if cfg.BuiltinTerms != len(builtinTerms) || len(cfg.Terms) != len(builtinTerms) {
+		t.Fatalf("件数: builtin=%d all=%d", cfg.BuiltinTerms, len(cfg.Terms))
+	}
+	rep, err := cfg.NewReplacer()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for in, want := range map[string]string{
+		"クバネティスクラスターを作る": "Kubernetesクラスターを作る",
+		"クーベネテスの話":       "Kubernetesの話",
+		"メタルLBを入れる":      "MetalLBを入れる",
+		"テラタームで接続":       "テラタームで接続", // 実在の語は置き換えない
+		"スケジュールを決める":     "スケジュールを決める",
+	} {
+		if got := rep.Apply(in); got != want {
+			t.Errorf("Apply(%q) = %q, want %q", in, got, want)
+		}
+	}
+
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"private.yaml": terms("MetalLB", "メタルビー", "MyLB", "メタルエルビー"),
+		"config.yaml":  "transcription:\n  dictionaries: [private.yaml]\n",
+	})
+	f, err := Load(filepath.Join(dir, "config.yaml"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs, parsed := newTestFlagSet(Default())
+	cfg = Resolve(Default(), *parsed, fs, f)
+	if cfg.BuiltinTerms != len(builtinTerms)-1 || len(cfg.Terms) != len(builtinTerms)+1 {
+		t.Fatalf("件数: builtin=%d all=%d", cfg.BuiltinTerms, len(cfg.Terms))
+	}
+	rep, _ = cfg.NewReplacer()
+	if got := rep.Apply("メタルエルビー"); got != "MyLB" {
+		t.Fatalf("設定の用語が先に使われない: %q", got)
+	}
+
+	cfg = resolveWith(t, nil, "transcription:\n  builtin_dictionary: false\n")
+	if len(cfg.Terms) != 0 || cfg.BuiltinTerms != 0 {
+		t.Fatalf("無効なのに内蔵の用語集が入った: %d", len(cfg.Terms))
+	}
+	if rep, _ := cfg.NewReplacer(); rep != nil {
+		t.Fatal("辞書も用語も無いのに Replacer がある")
 	}
 }

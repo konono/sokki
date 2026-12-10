@@ -79,7 +79,7 @@ func TranscribeFiles(ctx context.Context, cfg config.Config, opts FileOptions, c
 	if err := cfg.ValidateTranslation(); err != nil {
 		return FileReport{}, err
 	}
-	if _, err := transcript.NewReplacer(cfg.Replacements); err != nil {
+	if _, err := cfg.NewReplacer(); err != nil {
 		return FileReport{}, err
 	}
 	if cfg.Backend == config.BackendWhisper {
@@ -418,7 +418,7 @@ func (r *fileRunner) transcribe(ctx context.Context, path, label, name string) (
 	// 推論は Ctrl-C とは別の context で行う (区切った分を最後まで書き切るため)。
 	workCtx, cancelWork := context.WithCancel(context.Background())
 	defer cancelWork()
-	rep, _ := transcript.NewReplacer(r.cfg.Replacements) // 検証済み
+	rep, _ := r.cfg.NewReplacer() // 検証済み
 	cfg := r.cfg
 	cfg.ShowInterim = false
 	seg := segmenterFor(cfg)

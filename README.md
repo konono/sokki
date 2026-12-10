@@ -142,7 +142,7 @@ sokki --help                 # よく使うオプション (すべては sokki h
 | Loopback / BlackHole / VB-CABLE の設定、入力デバイスの選び方 | [会議の音を取り込む設定](docs/audio.md) |
 | 音声認識（Cohere / Whisper / Qwen）の準備、モデルの入手、入る場所と片付け方 | [音声認識の準備](docs/backends.md) |
 | profile、保存されるファイル、ファイルの文字起こし、リアルタイム表示、ライブ翻訳、日英混在の会議 | [使い方](docs/usage.md) |
-| 設定ファイル、置換辞書、オプション、発話区間の検出 (VAD) の調整 | [設定ファイルとオプション](docs/configuration.md) |
+| 設定ファイル、置換辞書・用語集、オプション、発話区間の検出 (VAD) の調整 | [設定ファイルとオプション](docs/configuration.md) |
 | 自動要約（Claude / Ollama）、AI からの操作 (MCP) | [AI 連携](docs/ai.md) |
 | エラーが出たとき、強制終了したとき | [エラーが出たら](docs/troubleshooting.md) |
 | 認識精度の比較 (`sokki eval`) | [認識精度の比較](docs/eval.md) |

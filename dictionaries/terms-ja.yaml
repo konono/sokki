@@ -1,0 +1,898 @@
+# sokki に内蔵する用語集 (日本語の IT の会議向け)。
+#
+# term は正しい表記、readings はその読み (カタカナ。英数字混じりも可)。
+# 認識結果の読みが readings に近ければ term に直す (完全一致でなくてよい)。
+# 2 拍以下の読みは使われない。term と同じ読みは書かない (直す必要がない)。
+#
+# 顧客名など手元だけの語は、自分の辞書ファイルの terms: に書く。
+terms:
+  - term: "100GbE"
+    readings: ["ヒャクギガイーサ", "100ギガイーサ", "ヒャクジー", "100ジー"]
+  - term: "10GBASE-SR"
+    readings: ["ジュウギガベースエスアール", "10ギガベースエスアール", "ジュウジーベースエスアール", "10ジーベースエスアール"]
+  - term: "10GbE"
+    readings: ["ジュウギガイーサ", "テンギガイーサ", "10ギガイーサ", "テンジー", "10ジー"]
+  - term: "200GbE"
+    readings: ["ニヒャクギガイーサ", "200ギガイーサ", "ニヒャクジー", "200ジー"]
+  - term: "25GbE"
+    readings: ["ニジュウゴギガイーサ", "25ギガイーサ", "ニジュウゴジー", "25ジー"]
+  - term: "400GBASE-SR4"
+    readings: ["ヨンヒャクギガベースエスアールフォー", "400ギガベースエスアールフォー", "ヨンヒャクジーベースエスアールフォー", "400ジーベースエスアールフォー", "ヨンヒャクギガベースエスアールヨン", "400ギガベースエスアールヨン"]
+  - term: "400GbE"
+    readings: ["ヨンヒャクギガイーサ", "400ギガイーサ", "ヨンヒャクジー", "400ジー"]
+  - term: "800GbE"
+    readings: ["ハッピャクギガイーサ", "800ギガイーサ", "ハッピャクジー", "800ジー"]
+  - term: "A100"
+    readings: ["エーヒャク", "エーワンハンドレッド", "エー100"]
+  - term: "AAP"
+    readings: ["エーエーピー"]
+  - term: "ACI"
+    readings: ["エーシーアイ"]
+  - term: "AI"
+    readings: ["エーアイ"]
+  - term: "AI Factory with NVIDIA"
+    readings: ["エーアイファクトリーウィズエヌビディア", "エーアイファクトリーウィズエヌヴィディア"]
+  - term: "Alertmanager"
+    readings: ["アラートマネージャー", "アラートマネジャー"]
+  - term: "Amazon"
+    readings: ["アマゾン"]
+  - term: "Ansible"
+    readings: ["アンシブル", "アンサブル", "アンチブル"]
+  - term: "Ansible Automation Platform"
+    readings: ["アンシブルオートメーションプラットフォーム", "アンサブルオートメーションプラットフォーム", "えーえーぴー"]
+  - term: "Anthropic"
+    readings: ["アンソロピック", "アンスロピック"]
+  - term: "APC"
+    readings: ["エーピーシー"]
+  - term: "API"
+    readings: ["エーピーアイ"]
+  - term: "Apstra"
+    readings: ["アプストラ"]
+  - term: "ARO"
+    readings: ["エーアールオー"]
+  - term: "Assisted Installer"
+    readings: ["アシステッドインストーラー"]
+  - term: "Authorino"
+    readings: ["オーソリーノ", "オーソリノ"]
+  - term: "Authorization"
+    readings: ["オーソライゼーション"]
+  - term: "AuthPolicy"
+    readings: ["オースポリシー"]
+  - term: "AWQ"
+    readings: ["エーダブリューキュー"]
+  - term: "AWS"
+    readings: ["エーダブリューエス"]
+  - term: "Azure"
+    readings: ["アジュール", "アズール", "アジュア"]
+  - term: "Aレコード"
+    readings: ["エーレコード"]
+  - term: "B200"
+    readings: ["ビーニヒャク", "ビー200"]
+  - term: "Bastion"
+    readings: ["バスティオン", "バスチョン", "バッション"]
+  - term: "Bedrock"
+    readings: ["ベッドロック"]
+  - term: "BGP"
+    readings: ["ビージーピー"]
+  - term: "BIOS"
+    readings: ["バイオス"]
+  - term: "Blackwell"
+    readings: ["ブラックウェル"]
+  - term: "CAPEX"
+    readings: ["キャペックス", "キャップエックス"]
+  - term: "Cat6"
+    readings: ["キャットシックス", "カテゴリーシックス", "キャット6"]
+  - term: "Ceph"
+    readings: ["セフ"]
+  - term: "CephFS"
+    readings: ["セフエフエス"]
+  - term: "cert-manager"
+    readings: ["サートマネージャー", "サートマネージャ"]
+  - term: "ChatGPT"
+    readings: ["チャットジーピーティー"]
+  - term: "CI/CD"
+    readings: ["シーアイシーディー"]
+  - term: "CIDR"
+    readings: ["サイダー"]
+  - term: "CIO"
+    readings: ["シーアイオー"]
+  - term: "Cisco"
+    readings: ["シスコ"]
+  - term: "Claude"
+    readings: ["クロード"]
+  - term: "Claude Code"
+    readings: ["クロードコード"]
+  - term: "CLI"
+    readings: ["シーエルアイ"]
+  - term: "ClickHouse"
+    readings: ["クリックハウス"]
+  - term: "CloudFormation"
+    readings: ["クラウドフォーメーション"]
+  - term: "Cluster Observability Operator"
+    readings: ["クラスターオブザーバビリティオペレーター"]
+  - term: "ClusterLogForwarder"
+    readings: ["クラスターログフォワーダー"]
+  - term: "ClusterPolicy"
+    readings: ["クラスターポリシー"]
+  - term: "CMDB"
+    readings: ["シーエムディービー"]
+  - term: "CodeFlare"
+    readings: ["コードフレア"]
+  - term: "Codex"
+    readings: ["コーデックス"]
+  - term: "ConfigMap"
+    readings: ["コンフィグマップ"]
+  - term: "Connectivity Link"
+    readings: ["コネクティビティリンク"]
+  - term: "ConnectX"
+    readings: ["コネクトエックス"]
+  - term: "ConnectX-6"
+    readings: ["コネクトエックスロク", "コネクトエックスシックス", "コネクトエックス6"]
+  - term: "ConnectX-7"
+    readings: ["コネクトエックスナナ", "コネクトエックスセブン", "コネクトエックス7"]
+  - term: "Content-Type"
+    readings: ["コンテンツタイプ"]
+  - term: "COO"
+    readings: ["シーオーオー"]
+  - term: "Copilot"
+    readings: ["コパイロット"]
+  - term: "CPU"
+    readings: ["シーピーユー"]
+  - term: "CrowdStrike"
+    readings: ["クラウドストライク"]
+  - term: "CSS"
+    readings: ["シーエスエス"]
+  - term: "curl"
+    readings: ["カール"]
+  - term: "CXL"
+    readings: ["シーエックスエル"]
+  - term: "DAC"
+    readings: ["ダック", "ディーエーシー"]
+  - term: "DaemonSet"
+    readings: ["デーモンセット"]
+  - term: "DataScienceCluster"
+    readings: ["データサイエンスクラスター"]
+  - term: "dbt"
+    readings: ["ディービーティー"]
+  - term: "DCGM"
+    readings: ["ディーシージーエム"]
+  - term: "DCGM Exporter"
+    readings: ["ディーシージーエムエクスポーター"]
+  - term: "DCQCN"
+    readings: ["ディーシーキューシーエヌ"]
+  - term: "DeepSeek"
+    readings: ["ディープシーク"]
+  - term: "Device Edge"
+    readings: ["デバイスエッジ"]
+  - term: "DevSpaces"
+    readings: ["デブスペース", "デブスペーシズ"]
+  - term: "DGX"
+    readings: ["ディージーエックス"]
+  - term: "DGX B200"
+    readings: ["ディージーエックスビーニヒャク", "ディージーエックスビー200"]
+  - term: "DGX Spark"
+    readings: ["ディージーエックススパーク"]
+  - term: "Dify"
+    readings: ["ディフィ", "ディフィー", "ディファイ"]
+  - term: "DL380"
+    readings: ["ディーエルサンビャクハチジュウ", "ディーエルサンハチマル", "ディーエル380"]
+  - term: "DL385"
+    readings: ["ディーエルサンハチゴー", "ディーエルサンビャクハチジュウゴ", "ディーエル385"]
+  - term: "DNS"
+    readings: ["ディーエヌエス"]
+  - term: "DOCA"
+    readings: ["ドカ", "ドーカ"]
+  - term: "Docker"
+    readings: ["ドッカー"]
+  - term: "DPDK"
+    readings: ["ディーピーディーケー"]
+  - term: "DRA"
+    readings: ["ディーアールエー"]
+  - term: "Dragonfly"
+    readings: ["ドラゴンフライ"]
+  - term: "DRAM"
+    readings: ["ディーラム"]
+  - term: "E2E"
+    readings: ["イーツーイー", "エンドツーエンド"]
+  - term: "eBPF"
+    readings: ["イービーピーエフ"]
+  - term: "EC2"
+    readings: ["イーシーツー"]
+  - term: "ECC"
+    readings: ["イーシーシー"]
+  - term: "ECN"
+    readings: ["イーシーエヌ"]
+  - term: "Elastic"
+    readings: ["エラスティック"]
+  - term: "ELT"
+    readings: ["イーエルティー"]
+  - term: "Envoy"
+    readings: ["エンボイ", "エンヴォイ"]
+  - term: "EPP"
+    readings: ["イーピーピー"]
+  - term: "Equinix"
+    readings: ["エクイニクス"]
+  - term: "ESI"
+    readings: ["イーエスアイ"]
+  - term: "ESI-LAG"
+    readings: ["イーエスアイラグ"]
+  - term: "ETL"
+    readings: ["イーティーエル"]
+  - term: "ETS"
+    readings: ["イーティーエス"]
+  - term: "EvalHub"
+    readings: ["イーバルハブ", "エバルハブ"]
+  - term: "EVPN"
+    readings: ["イーブイピーエヌ"]
+  - term: "EVPN-VXLAN"
+    readings: ["イーブイピーエヌブイエックスラン", "イーブイピーエヌヴイエックスラン"]
+  - term: "F5"
+    readings: ["エフファイブ", "エフゴ"]
+  - term: "FAISS"
+    readings: ["ファイス", "エフエーアイエスエス"]
+  - term: "FP4"
+    readings: ["エフピーヨン", "エフピーフォー", "エフピー4"]
+  - term: "FP8"
+    readings: ["エフピーハチ", "エフピーエイト", "エフピー8"]
+  - term: "FS.com"
+    readings: ["エフエスドットコム"]
+  - term: "Gateway API"
+    readings: ["ゲートウェイエーピーアイ"]
+  - term: "GB10"
+    readings: ["ジービーテン", "ジービージュウ", "ジービー10"]
+  - term: "GB200"
+    readings: ["ジービーニヒャク", "ジービー200"]
+  - term: "GB300"
+    readings: ["ジービーサンビャク", "ジービー300"]
+  - term: "GDDR7"
+    readings: ["ジーディーディーアールセブン", "ジーディーディーアール7"]
+  - term: "Gemini"
+    readings: ["ジェミニ"]
+  - term: "Gemma"
+    readings: ["ジェマ"]
+  - term: "GID"
+    readings: ["ジーアイディー"]
+  - term: "GIF"
+    readings: ["ジフ", "ギフ"]
+  - term: "Git"
+    readings: ["ギット"]
+  - term: "GitHub"
+    readings: ["ギットハブ"]
+  - term: "GitHub Copilot"
+    readings: ["ギットハブコパイロット"]
+  - term: "GitLab"
+    readings: ["ギットラボ", "ギットラブ"]
+  - term: "GitOps"
+    readings: ["ギットオプス", "ギットオップス"]
+  - term: "Google"
+    readings: ["グーグル"]
+  - term: "GPFS"
+    readings: ["ジーピーエフエス"]
+  - term: "GPT"
+    readings: ["ジーピーティー"]
+  - term: "gpt-oss"
+    readings: ["ジーピーティーオーエスエス", "ジーピーティーオス"]
+  - term: "gpt-oss-120b"
+    readings: ["ジーピーティーオーエスエスヒャクニジュウビー", "ジーピーティーオスヒャクニジュウビー", "ジーピーティーオス120ビー"]
+  - term: "GPTQ"
+    readings: ["ジーピーティーキュー"]
+  - term: "GPU"
+    readings: ["ジーピーユー"]
+  - term: "GPU Operator"
+    readings: ["ジーピーユーオペレーター"]
+  - term: "GPUDirect"
+    readings: ["ジーピーユーダイレクト"]
+  - term: "GPUDirect RDMA"
+    readings: ["ジーピーユーダイレクトアールディーエムエー"]
+  - term: "GPUパススルー"
+    readings: ["ジーピーユーパススルー"]
+  - term: "Grafana"
+    readings: ["グラファナ"]
+  - term: "GUI"
+    readings: ["ジーユーアイ"]
+  - term: "GuideLLM"
+    readings: ["ガイドエルエルエム"]
+  - term: "H100"
+    readings: ["エイチヒャク", "エイチ100"]
+  - term: "H200"
+    readings: ["エイチニヒャク", "エイチ200"]
+  - term: "HBM"
+    readings: ["エイチビーエム"]
+  - term: "HBM3e"
+    readings: ["エイチビーエムスリーイー"]
+  - term: "HCI"
+    readings: ["エイチシーアイ"]
+  - term: "HDMI"
+    readings: ["エイチディーエムアイ"]
+  - term: "Helm"
+    readings: ["ヘルム"]
+  - term: "Hopper"
+    readings: ["ホッパー"]
+  - term: "HPC"
+    readings: ["エイチピーシー"]
+  - term: "HPE"
+    readings: ["エイチピーイー"]
+  - term: "HTTP"
+    readings: ["エイチティーティーピー"]
+  - term: "HTTPRoute"
+    readings: ["エイチティーティーピールート"]
+  - term: "HTTPS"
+    readings: ["エイチティーティーピーエス"]
+  - term: "Hugging Face"
+    readings: ["ハギングフェイス", "ハギングフェース"]
+  - term: "Hyper-V"
+    readings: ["ハイパーブイ"]
+  - term: "HyperConverged"
+    readings: ["ハイパーコンバージド"]
+  - term: "IaC"
+    readings: ["アイエーシー"]
+  - term: "IAM"
+    readings: ["アイアム", "アイエーエム"]
+  - term: "IBM"
+    readings: ["アイビーエム"]
+  - term: "IBM Cloud"
+    readings: ["アイビーエムクラウド"]
+  - term: "IDE"
+    readings: ["アイディーイー"]
+  - term: "iDRAC"
+    readings: ["アイドラック"]
+  - term: "iLO"
+    readings: ["アイロー", "アイエルオー"]
+  - term: "inference gateway"
+    readings: ["インファレンスゲートウェイ"]
+  - term: "InferenceObjective"
+    readings: ["インファレンスオブジェクティブ"]
+  - term: "InferenceService"
+    readings: ["インファレンスサービス", "インフェレンスサービス"]
+  - term: "InfiniBand"
+    readings: ["インフィニバンド"]
+  - term: "Ingress"
+    readings: ["イングレス"]
+  - term: "INT4"
+    readings: ["イントヨン", "イントフォー", "イント4", "アイエヌティーヨン"]
+  - term: "Intel"
+    readings: ["インテル"]
+  - term: "IOMMU"
+    readings: ["アイオーエムエムユー"]
+  - term: "IP"
+    readings: ["アイピー"]
+  - term: "IPFIX"
+    readings: ["アイピーフィックス"]
+  - term: "IPアドレス"
+    readings: ["アイピーアドレス"]
+  - term: "Istio"
+    readings: ["イスティオ", "イスティオー"]
+  - term: "ITL"
+    readings: ["アイティーエル"]
+  - term: "ITSM"
+    readings: ["アイティーエスエム"]
+  - term: "JavaScript"
+    readings: ["ジャバスクリプト", "ジャヴァスクリプト"]
+  - term: "JBoss"
+    readings: ["ジェイボス", "ジェーボス"]
+  - term: "JobSet"
+    readings: ["ジョブセット"]
+  - term: "Juniper"
+    readings: ["ジュニパー"]
+  - term: "KCS"
+    readings: ["ケーシーエス"]
+  - term: "KEDA"
+    readings: ["ケーダ", "ケイダ", "キーダ"]
+  - term: "Keycloak"
+    readings: ["キークローク"]
+  - term: "Knative"
+    readings: ["ケイネイティブ", "ケーネイティブ"]
+  - term: "KPI"
+    readings: ["ケーピーアイ"]
+  - term: "KServe"
+    readings: ["ケーサーブ", "ケイサーブ"]
+  - term: "Kuadrant"
+    readings: ["クアドラント"]
+  - term: "kube-rbac-proxy"
+    readings: ["キューブアールバックプロキシ"]
+  - term: "Kubernetes"
+    readings: ["クバネティス", "クーベネティス", "クーバネティス", "クバネテス"]
+  - term: "KubeVirt"
+    readings: ["クーベバート", "キューブバート", "クベバート"]
+  - term: "Kueue"
+    readings: ["クーエ", "キューエ"]
+  - term: "KVM"
+    readings: ["ケーブイエム"]
+  - term: "KVキャッシュ"
+    readings: ["ケーブイキャッシュ", "キーバリューキャッシュ"]
+  - term: "LACP"
+    readings: ["エルエーシーピー"]
+  - term: "LAG"
+    readings: ["ラグ", "エルエージー"]
+  - term: "LAN"
+    readings: ["エルエーエヌ"]
+  - term: "LangChain"
+    readings: ["ラングチェーン"]
+  - term: "Langfuse"
+    readings: ["ラングフューズ", "ラングヒューズ"]
+  - term: "LangGraph"
+    readings: ["ラングラフ", "ランググラフ"]
+  - term: "LeaderWorkerSet"
+    readings: ["リーダーワーカーセット"]
+  - term: "LED"
+    readings: ["エルイーディー"]
+  - term: "libvirt"
+    readings: ["リブバート"]
+  - term: "Lightspeed"
+    readings: ["ライトスピード"]
+  - term: "Limitador"
+    readings: ["リミタドール", "リミッタドール"]
+  - term: "Linux"
+    readings: ["リナックス", "ライナックス"]
+  - term: "Llama"
+    readings: ["ラマ"]
+  - term: "Llama Stack"
+    readings: ["ラマスタック"]
+  - term: "LlamaIndex"
+    readings: ["ラマインデックス"]
+  - term: "LLM"
+    readings: ["エルエルエム"]
+  - term: "LLM Compressor"
+    readings: ["エルエルエムコンプレッサー"]
+  - term: "llm-d"
+    readings: ["エルエルエムディー"]
+  - term: "LLMInferenceService"
+    readings: ["エルエルエムインファレンスサービス"]
+  - term: "LMCache"
+    readings: ["エルエムキャッシュ"]
+  - term: "Loki"
+    readings: ["ロキ"]
+  - term: "LokiStack"
+    readings: ["ロキスタック"]
+  - term: "LoRA"
+    readings: ["ローラ"]
+  - term: "Lustre"
+    readings: ["ラスター", "ルスター"]
+  - term: "LVM Storage"
+    readings: ["エルブイエムストレージ"]
+  - term: "LVMS"
+    readings: ["エルブイエムエス"]
+  - term: "LWS"
+    readings: ["エルダブリューエス"]
+  - term: "MachineSet"
+    readings: ["マシンセット"]
+  - term: "MACアドレス"
+    readings: ["マックアドレス"]
+  - term: "Markdown"
+    readings: ["マークダウン"]
+  - term: "max-model-len"
+    readings: ["マキシマムモデルレングス", "マックスモデルレングス", "マックスモデルレン"]
+  - term: "MCP"
+    readings: ["エムシーピー"]
+  - term: "MCP サーバー"
+    readings: ["エムシーピーサーバー"]
+  - term: "MetalLB"
+    readings: ["メタルエルビー", "メタルロードバランサー"]
+  - term: "Microsoft"
+    readings: ["マイクロソフト"]
+  - term: "Milvus"
+    readings: ["ミルバス", "ミルヴァス"]
+  - term: "MISP"
+    readings: ["ミスプ"]
+  - term: "Mistral"
+    readings: ["ミストラル"]
+  - term: "MLflow"
+    readings: ["エムエルフロー"]
+  - term: "Model Registry"
+    readings: ["モデルレジストリ"]
+  - term: "ModelExpress"
+    readings: ["モデルエクスプレス"]
+  - term: "ModelMesh"
+    readings: ["モデルメッシュ"]
+  - term: "Models-as-a-Service"
+    readings: ["モデルズアズアサービス"]
+  - term: "MoE"
+    readings: ["エムオーイー"]
+  - term: "MOFED"
+    readings: ["モフェッド", "エムオーエフイーディー"]
+  - term: "Mooncake"
+    readings: ["ムーンケーキ"]
+  - term: "MR"
+    readings: ["エムアール"]
+  - term: "MTP"
+    readings: ["エムティーピー"]
+  - term: "MVP"
+    readings: ["エムブイピー"]
+  - term: "MXFP4"
+    readings: ["エムエックスエフピーフォー"]
+  - term: "MySQL"
+    readings: ["マイエスキューエル", "マイシーケル", "マイシークェル"]
+  - term: "NAT"
+    readings: ["ナット"]
+  - term: "NCCL"
+    readings: ["ニッケル", "エヌシーシーエル"]
+  - term: "NDA"
+    readings: ["エヌディーエー"]
+  - term: "NDR400"
+    readings: ["エヌディーアールヨンヒャク", "エヌディーアール400"]
+  - term: "NeMo Guardrails"
+    readings: ["ネモガードレール", "ニモガードレール"]
+  - term: "Neovim"
+    readings: ["ネオビム", "ネオヴィム"]
+  - term: "NetApp"
+    readings: ["ネットアップ"]
+  - term: "NetworkPolicy"
+    readings: ["ネットワークポリシー"]
+  - term: "NFD"
+    readings: ["エヌエフディー"]
+  - term: "NFS"
+    readings: ["エヌエフエス"]
+  - term: "NFSv4"
+    readings: ["エヌエフエスブイフォー", "エヌエフエスブイヨン"]
+  - term: "NFSv4.2"
+    readings: ["エヌエフエスブイヨンテンニ", "エヌエフエスブイフォーテンツー"]
+  - term: "NFV"
+    readings: ["エヌエフブイ"]
+  - term: "NIC"
+    readings: ["ニック"]
+  - term: "NIXL"
+    readings: ["ニクセル", "ニクスル"]
+  - term: "NixlConnector"
+    readings: ["ニクセルコネクター", "ニクスルコネクター"]
+  - term: "Node Feature Discovery"
+    readings: ["ノードフィーチャーディスカバリー"]
+  - term: "Nokia"
+    readings: ["ノキア"]
+  - term: "NSレコード"
+    readings: ["エヌエスレコード"]
+  - term: "NTP"
+    readings: ["エヌティーピー"]
+  - term: "NUMA"
+    readings: ["ヌマ"]
+  - term: "NVFP4"
+    readings: ["エヌブイエフピーフォー", "エヌブイエフピーヨン"]
+  - term: "NVIDIA"
+    readings: ["エヌビディア", "エヌヴィディア", "エヌビデア"]
+  - term: "NVIDIA GPU Operator"
+    readings: ["エヌビディアジーピーユーオペレーター"]
+  - term: "NVL72"
+    readings: ["エヌブイエルナナジュウニ", "エヌブイエル72"]
+  - term: "NVLink"
+    readings: ["エヌブイリンク", "エヌビーリンク"]
+  - term: "NVMe"
+    readings: ["エヌブイエムイー", "エヌビーエムイー", "エヌブイミー"]
+  - term: "NVMe-oF"
+    readings: ["エヌブイエムイーオーバーファブリック", "エヌブイエムイーオーエフ"]
+  - term: "NVSwitch"
+    readings: ["エヌブイスイッチ"]
+  - term: "OCP"
+    readings: ["オーシーピー"]
+  - term: "OCR"
+    readings: ["オーシーアール"]
+  - term: "ODF"
+    readings: ["オーディーエフ"]
+  - term: "ODH"
+    readings: ["オーディーエイチ"]
+  - term: "OIDC"
+    readings: ["オーアイディーシー"]
+  - term: "Okta"
+    readings: ["オクタ"]
+  - term: "OLMv1"
+    readings: ["オーエルエムブイワン"]
+  - term: "OM4"
+    readings: ["オーエムフォー", "オーエムヨン"]
+  - term: "OpenAI"
+    readings: ["オープンエーアイ", "オープンエイアイ"]
+  - term: "OpenAPI"
+    readings: ["オープンエーピーアイ"]
+  - term: "OpenCode"
+    readings: ["オープンコード"]
+  - term: "OpenShift"
+    readings: ["オープンシフト"]
+  - term: "OpenShift AI"
+    readings: ["オープンシフトエーアイ"]
+  - term: "OpenShift AI Operator"
+    readings: ["オープンシフトエーアイオペレーター"]
+  - term: "OpenShift Container Platform"
+    readings: ["オープンシフトコンテナプラットフォーム", "オープンシフトコンテナープラットフォーム"]
+  - term: "OpenShift Logging"
+    readings: ["オープンシフトロギング"]
+  - term: "OpenShift Monitoring"
+    readings: ["オープンシフトモニタリング"]
+  - term: "OpenShift Serverless"
+    readings: ["オープンシフトサーバーレス"]
+  - term: "OpenShift Service Mesh"
+    readings: ["オープンシフトサービスメッシュ"]
+  - term: "OpenShift Virtualization"
+    readings: ["オープンシフトバーチャライゼーション"]
+  - term: "OpenStack"
+    readings: ["オープンスタック"]
+  - term: "OpenTelemetry"
+    readings: ["オープンテレメトリー", "オープンテレメトリ"]
+  - term: "OperatorHub"
+    readings: ["オペレーターハブ"]
+  - term: "OPEX"
+    readings: ["オペックス"]
+  - term: "Oracle"
+    readings: ["オラクル"]
+  - term: "Organizations"
+    readings: ["オーガニゼーションズ", "オーガナイゼーションズ"]
+  - term: "OSFP"
+    readings: ["オーエスエフピー"]
+  - term: "OSS"
+    readings: ["オーエスエス"]
+  - term: "OTN"
+    readings: ["オーティーエヌ"]
+  - term: "OVN"
+    readings: ["オーブイエヌ"]
+  - term: "OWASP"
+    readings: ["オワスプ", "オーワスプ"]
+  - term: "OWASP Top 10"
+    readings: ["オワスプトップテン", "オワスプトップジュウ", "オワスプトップ10"]
+  - term: "PagedAttention"
+    readings: ["ページドアテンション"]
+  - term: "PDCA"
+    readings: ["ピーディーシーエー"]
+  - term: "Perses"
+    readings: ["ペルセス", "パーセス"]
+  - term: "PFC"
+    readings: ["ピーエフシー"]
+  - term: "pgvector"
+    readings: ["ピージーベクター", "ピージーベクトル"]
+  - term: "PoC"
+    readings: ["ピーオーシー", "ポック"]
+  - term: "Podman"
+    readings: ["ポッドマン"]
+  - term: "PodMonitor"
+    readings: ["ポッドモニター"]
+  - term: "Policy as Code"
+    readings: ["ポリシーアズコード"]
+  - term: "PostgreSQL"
+    readings: ["ポストグレスキューエル", "ポストグレス", "ポスグレ", "ポストグレエスキューエル"]
+  - term: "PowerEdge"
+    readings: ["パワーエッジ"]
+  - term: "Prefill"
+    readings: ["プリフィル", "プレフィル"]
+  - term: "Presidio"
+    readings: ["プレシディオ"]
+  - term: "Prometheus"
+    readings: ["プロメテウス"]
+  - term: "PVC"
+    readings: ["ピーブイシー"]
+  - term: "Python"
+    readings: ["パイソン"]
+  - term: "QFX"
+    readings: ["キューエフエックス"]
+  - term: "QSFP"
+    readings: ["キューエスエフピー"]
+  - term: "QSFP-DD"
+    readings: ["キューエスエフピーディーディー", "キューエスエフピーダブルデンシティ"]
+  - term: "QSFP56"
+    readings: ["キューエスエフピーゴジュウロク", "キューエスエフピーフィフティーシックス", "キューエスエフピーファイブシックス", "キューエスエフピー56"]
+  - term: "Qwen"
+    readings: ["クウェン", "チーウェン", "キューウェン"]
+  - term: "Qwen3"
+    readings: ["クウェンスリー", "クウェン3"]
+  - term: "RAG"
+    readings: ["アールエージー"]
+  - term: "RAID"
+    readings: ["レイド"]
+  - term: "rail-optimized"
+    readings: ["レールオプティマイズド"]
+  - term: "RawDeployment"
+    readings: ["ローデプロイメント"]
+  - term: "RBAC"
+    readings: ["アールバック", "アールビーエーシー"]
+  - term: "RCA"
+    readings: ["アールシーエー"]
+  - term: "RDMA"
+    readings: ["アールディーエムエー"]
+  - term: "Red Hat"
+    readings: ["レッドハット"]
+  - term: "Red Hat Connectivity Link"
+    readings: ["レッドハットコネクティビティリンク"]
+  - term: "Red Hat OpenShift"
+    readings: ["レッドハットオープンシフト"]
+  - term: "Red Hat OpenShift AI"
+    readings: ["レッドハットオープンシフトエーアイ"]
+  - term: "Red Hatter"
+    readings: ["レッドハッター"]
+  - term: "Redis"
+    readings: ["レディス", "リディス", "レディッス"]
+  - term: "RFI"
+    readings: ["アールエフアイ"]
+  - term: "RFP"
+    readings: ["アールエフピー"]
+  - term: "RHCL"
+    readings: ["アールエイチシーエル"]
+  - term: "RHEL"
+    readings: ["アールエイチイーエル", "レル"]
+  - term: "RHOAI"
+    readings: ["アールエイチオーエーアイ"]
+  - term: "RJ45"
+    readings: ["アールジェイヨンゴー", "アールジェイフォーティーファイブ", "アールジェイ45"]
+  - term: "RoCE"
+    readings: ["ロッキー"]
+  - term: "RoCEv2"
+    readings: ["ロッキーブイツー", "ロッキーブイ2"]
+  - term: "ROI"
+    readings: ["アールオーアイ"]
+  - term: "ROSA"
+    readings: ["ローザ", "アールオーエスエー"]
+  - term: "RTX 6000"
+    readings: ["アールティーエックスロクセン", "アールティーエックス6000"]
+  - term: "RTX 6000 Ada"
+    readings: ["アールティーエックスロクセンエイダ", "アールティーエックス6000エイダ", "アールティーエックスロクセンエーダ"]
+  - term: "RTX PRO 6000"
+    readings: ["アールティーエックスプロロクセン", "アールティーエックスプロ6000"]
+  - term: "runc"
+    readings: ["ランシー"]
+  - term: "RWX"
+    readings: ["アールダブリューエックス"]
+  - term: "S3"
+    readings: ["エススリー", "エスサン"]
+  - term: "SAN"
+    readings: ["サン"]
+  - term: "SAS"
+    readings: ["エスエーエス", "サス"]
+  - term: "Satellite"
+    readings: ["サテライト"]
+  - term: "Semantic Router"
+    readings: ["セマンティックルーター"]
+  - term: "ServiceMonitor"
+    readings: ["サービスモニター"]
+  - term: "ServiceNow"
+    readings: ["サービスナウ"]
+  - term: "ServingRuntime"
+    readings: ["サービングランタイム"]
+  - term: "sFlow"
+    readings: ["エスフロー"]
+  - term: "SFP"
+    readings: ["エスエフピー"]
+  - term: "SLA"
+    readings: ["エスエルエー"]
+  - term: "Slack"
+    readings: ["スラック"]
+  - term: "SLM"
+    readings: ["エスエルエム"]
+  - term: "SLO"
+    readings: ["エスエルオー"]
+  - term: "SmoothQuant"
+    readings: ["スムースクオント", "スムーズクオント"]
+  - term: "SNMP"
+    readings: ["エスエヌエムピー"]
+  - term: "SNO"
+    readings: ["エスエヌオー"]
+  - term: "Snort"
+    readings: ["スノート"]
+  - term: "Snowflake"
+    readings: ["スノーフレーク"]
+  - term: "SNS"
+    readings: ["エスエヌエス"]
+  - term: "Speculators"
+    readings: ["スペキュレーターズ"]
+  - term: "Splunk"
+    readings: ["スプランク"]
+  - term: "SQL"
+    readings: ["エスキューエル", "シークェル", "シーケル"]
+  - term: "SR-IOV"
+    readings: ["エスアールアイオーブイ"]
+  - term: "SRE"
+    readings: ["エスアールイー"]
+  - term: "SRv6"
+    readings: ["エスアールブイシックス", "エスアールブイロク"]
+  - term: "SRX"
+    readings: ["エスアールエックス"]
+  - term: "SSD"
+    readings: ["エスエスディー"]
+  - term: "SSH"
+    readings: ["エスエスエイチ", "エスエスエッチ"]
+  - term: "StorageClass"
+    readings: ["ストレージクラス"]
+  - term: "Supabase"
+    readings: ["スーパーベース", "スパベース"]
+  - term: "syslog"
+    readings: ["シスログ", "サイスログ"]
+  - term: "taint"
+    readings: ["テイント"]
+  - term: "TCO"
+    readings: ["ティーシーオー"]
+  - term: "TCP"
+    readings: ["ティーシーピー"]
+  - term: "Teams"
+    readings: ["チームズ"]
+  - term: "Tekton"
+    readings: ["テクトン"]
+  - term: "Terraform"
+    readings: ["テラフォーム"]
+  - term: "TGI"
+    readings: ["ティージーアイ"]
+  - term: "TLS"
+    readings: ["ティーエルエス"]
+  - term: "tmux"
+    readings: ["ティーマックス", "ティーミュックス"]
+  - term: "TokenRateLimitPolicy"
+    readings: ["トークンレートリミットポリシー"]
+  - term: "TopoLVM"
+    readings: ["トポエルブイエム"]
+  - term: "TPOT"
+    readings: ["ティーピーオーティー", "ティーポット"]
+  - term: "TrustyAI"
+    readings: ["トラスティーエーアイ", "トラスティエーアイ"]
+  - term: "TTFT"
+    readings: ["ティーティーエフティー"]
+  - term: "UNIX"
+    readings: ["ユニックス"]
+  - term: "URL"
+    readings: ["ユーアールエル"]
+  - term: "USB"
+    readings: ["ユーエスビー"]
+  - term: "USB-C"
+    readings: ["ユーエスビーシー"]
+  - term: "User Workload Monitoring"
+    readings: ["ユーザーワークロードモニタリング"]
+  - term: "UWM"
+    readings: ["ユーダブリューエム"]
+  - term: "UX"
+    readings: ["ユーエックス"]
+  - term: "Vault"
+    readings: ["ボールト", "ヴォールト"]
+  - term: "Vertex AI"
+    readings: ["バーテックスエーアイ"]
+  - term: "Virtual Machines"
+    readings: ["バーチャルマシンズ"]
+  - term: "VLAN"
+    readings: ["ブイラン", "ヴイラン"]
+  - term: "vLLM"
+    readings: ["ブイエルエルエム"]
+  - term: "vLLM Semantic Router"
+    readings: ["ブイエルエルエムセマンティックルーター"]
+  - term: "VMware"
+    readings: ["ヴイエムウェア", "ブイエムウェア"]
+  - term: "VPN"
+    readings: ["ブイピーエヌ"]
+  - term: "VPN Gateway"
+    readings: ["ブイピーエヌゲートウェイ"]
+  - term: "VRF"
+    readings: ["ブイアールエフ"]
+  - term: "VXLAN"
+    readings: ["ブイエックスラン", "ヴイエックスラン"]
+  - term: "WAF"
+    readings: ["ダブリューエーエフ"]
+  - term: "Workbench"
+    readings: ["ワークベンチ"]
+  - term: "WVA"
+    readings: ["ダブリューブイエー"]
+  - term: "XDP"
+    readings: ["エックスディーピー"]
+  - term: "XFS"
+    readings: ["エックスエフエス"]
+  - term: "Zabbix"
+    readings: ["ザビックス"]
+  - term: "Zellij"
+    readings: ["ゼリッジ", "ゼリージ"]
+  - term: "アラート"
+    readings: ["アラーティング"]
+  - term: "オブザーバビリティ"
+    readings: ["オブザーバビリティー"]
+  - term: "オンプレミス"
+    readings: ["オンプレ", "オンプレミセス"]
+  - term: "クラスター"
+    readings: ["クラスタ"]
+  - term: "テレメトリー"
+    readings: ["テレメトリ"]
+  - term: "トランシーバー"
+    readings: ["トランシーバ"]
+  - term: "パーサー"
+    readings: ["パーサ"]
+  - term: "ファイアウォール"
+    readings: ["ファイヤーウォール", "ファイアーウォール"]
+  - term: "プルリクエスト"
+    readings: ["プルリク"]
+  - term: "ベクトル"
+    readings: ["ベクター"]
+  - term: "マルウェア"
+    readings: ["マルウエア"]
+  - term: "メトリクス"
+    readings: ["メトリックス"]
+  - term: "ランサムウェア"
+    readings: ["ランサムウエア"]
+  - term: "レイテンシー"
+    readings: ["レイテンシ"]
+  - term: "ロードバランサー"
+    readings: ["ロードバランサ"]

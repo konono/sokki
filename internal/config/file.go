@@ -59,12 +59,13 @@ type TranscriptionSection struct {
 	// Dictionaries は辞書ファイルのパス (書いた順に読む。dictionary.go 参照)。
 	// profile で指定すると継承した一覧を丸ごと置き換え、`dictionaries: []` で無効にできる。
 	Dictionaries []strValue `yaml:"dictionaries"`
-	// BuiltinDictionary は内蔵辞書 (dictionaries/tech-ja.yaml) を使うか (既定: true)。
+	// BuiltinDictionary は内蔵辞書 (dictionaries/tech-ja.yaml と terms-ja.yaml) を使うか (既定: true)。
 	BuiltinDictionary *boolValue `yaml:"builtin_dictionary"`
 
 	// 読み込み・検証済みの置換 (parse で設定する)。
 	inlineEntries []sourcedReplacement
 	dictEntries   []sourcedReplacement
+	dictTerms     []sourcedTerm
 }
 
 // replacementEntry は置換辞書の 1 件。to は空文字 (= 削除) を許す。
@@ -194,7 +195,7 @@ func parse(path string, raw []byte) (*File, error) {
 		if err := selected.loadReplacements(where, path); err != nil {
 			return nil, err
 		}
-		if err := checkDuplicates(effectiveReplacements(file.Transcription, selected.Transcription)); err != nil {
+		if err := checkEffective(file.Transcription, selected.Transcription); err != nil {
 			return nil, err
 		}
 	}
@@ -338,6 +339,7 @@ func (f *File) Apply(cfg *Config) {
 		// 置換辞書はキーごとに上書きし、「辞書ファイル + 直接書いた置換」を使う (parse で検証済み)。
 		if t.Dictionaries != nil {
 			cfg.dictReplacements = t.dictEntries
+			cfg.Terms = plainTerms(t.dictTerms)
 		}
 		if t.Replacements != nil {
 			cfg.inlineReplacements = t.inlineEntries

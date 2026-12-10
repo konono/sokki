@@ -112,6 +112,9 @@ func main() {
 	if d := describeReplacements(cfg); d != "" {
 		con.Info("置換辞書     : %s", d)
 	}
+	if d := describeTerms(cfg); d != "" {
+		con.Info("用語集       : %s", d)
+	}
 	// 既定の Cohere 環境が無ければ、端末で手動起動したときだけ確認して用意する
 	// (AI から起動された場合は応答する人がいないので、案内して終了する)。
 	interactive := !cfg.EnableAI && isTerminal(os.Stdin) && isTerminal(os.Stderr)
@@ -451,14 +454,22 @@ func recordStartupFailure(cfg config.Config, cause error) {
 
 // describeReplacements は使う置換辞書の件数を「内蔵 N 件 + 設定 M 件」の形で返す (無ければ空)。
 func describeReplacements(cfg config.Config) string {
-	builtin, user := cfg.BuiltinReplacements, len(cfg.Replacements)-cfg.BuiltinReplacements
+	return describeCounts(cfg.BuiltinReplacements, len(cfg.Replacements)-cfg.BuiltinReplacements, "件")
+}
+
+// describeTerms は使う用語集の語数を「内蔵 N 語 + 設定 M 語」の形で返す (無ければ空)。
+func describeTerms(cfg config.Config) string {
+	return describeCounts(cfg.BuiltinTerms, len(cfg.Terms)-cfg.BuiltinTerms, "語")
+}
+
+func describeCounts(builtin, user int, unit string) string {
 	switch {
 	case builtin > 0 && user > 0:
-		return fmt.Sprintf("内蔵 %d 件 + 設定 %d 件", builtin, user)
+		return fmt.Sprintf("内蔵 %d %s + 設定 %d %s", builtin, unit, user, unit)
 	case builtin > 0:
-		return fmt.Sprintf("内蔵 %d 件", builtin)
+		return fmt.Sprintf("内蔵 %d %s", builtin, unit)
 	case user > 0:
-		return fmt.Sprintf("設定 %d 件", user)
+		return fmt.Sprintf("設定 %d %s", user, unit)
 	}
 	return ""
 }
