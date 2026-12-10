@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -544,5 +545,77 @@ func skipOnWindows(t *testing.T) {
 	t.Helper()
 	if runtime.GOOS == "windows" {
 		t.Skip("MCP 連携 (Zellij / tmux と panecom) は Windows では対象外")
+	}
+}
+
+// auto_summary を省略した起動では --auto-summary を渡さず、録音 CLI が設定ファイルから決める。
+// 省略時は録音 pane に「自動要約は無効です」の案内が出て、明示したときは出ない
+// (実際の起動コマンドを、ビルドした sokki で実行して確かめる)。
+func TestLaunchedCLIAutoSummaryHint(t *testing.T) {
+	skipOnWindows(t)
+	if testing.Short() {
+		t.Skip("sokki をビルドするため -short では省略")
+	}
+	bin := filepath.Join(t.TempDir(), "sokki")
+	build := exec.Command("go", "build", "-o", bin, "github.com/konono/sokki/cmd/sokki")
+	if out, err := build.CombinedOutput(); err != nil {
+		t.Fatalf("build: %v\n%s", err, out)
+	}
+	const hint = "自動要約は無効です"
+	for name, tc := range map[string]struct {
+		opt      LaunchOptions
+		config   string
+		wantFlag string // 起動コマンドに含まれるべき --auto-summary (空なら含まない)
+		wantHint bool
+	}{
+		"省略・設定なし":    {LaunchOptions{}, "", "", true},
+		"省略・設定で有効":   {LaunchOptions{}, "summary:\n  enabled: true\n", "", false},
+		"明示で無効":      {LaunchOptions{AutoSummarySpecified: true}, "", "--auto-summary=false", false},
+		"明示で有効":      {LaunchOptions{AutoSummary: true, AutoSummarySpecified: true}, "", "--auto-summary", false},
+		"profile・省略": {LaunchOptions{Profile: "en"}, "", "", true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			if tc.config != "" {
+				dir := filepath.Join(home, ".config", "sokki")
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(tc.config), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			l := NewPaneLauncher(bin, t.TempDir())
+			opt := tc.opt
+			opt.WorkDir = t.TempDir()
+			line := l.commandLine("id1", opt)
+			hasFlag := strings.Contains(line, " --auto-summary")
+			if tc.wantFlag == "" && hasFlag || tc.wantFlag != "" && !strings.Contains(line, " "+tc.wantFlag) {
+				t.Fatalf("起動コマンド: %s (want %q)", line, tc.wantFlag)
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			// Cohere の環境が無いので、案内の後に準備できずに終了する (録音は始めない)。
+			cmd := exec.CommandContext(ctx, "sh", "-c", line)
+			cmd.Env = append(os.Environ(), "HOME="+home, "XDG_DATA_HOME=", "XDG_STATE_HOME=", "XDG_CONFIG_HOME=",
+				"ZELLIJ_SESSION_NAME=", "TMUX=")
+			devnull, err := os.Open(os.DevNull)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer devnull.Close()
+			cmd.Stdin = devnull
+			out, _ := cmd.CombinedOutput()
+			if ctx.Err() != nil {
+				t.Fatal("終了しなかった")
+			}
+			// 案内を出す位置より後 (Cohere の準備確認) まで進んだこと (手前で失敗して案内が無いのではない)。
+			if !strings.Contains(string(out), "Cohere の環境") {
+				t.Fatalf("案内の判定より手前で終了した:\n%s", out)
+			}
+			if got := strings.Contains(string(out), hint); got != tc.wantHint {
+				t.Errorf("案内の有無 = %v, want %v\n起動コマンド: %s\n%s", got, tc.wantHint, line, out)
+			}
+		})
 	}
 }

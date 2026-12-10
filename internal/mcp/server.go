@@ -269,7 +269,24 @@ func (s *Server) startOrAttach(ctx context.Context, raw json.RawMessage) (any, e
 		}
 	}
 	var profileName, profileOutputDir string
+	// 省略時の自動要約は CLI と同じ規則: 設定ファイルの summary.enabled (profile 指定時は
+	// profile を重ねた値)、どちらにも無ければ既定 (無効)。
+	// launcher は profile なしのとき値を --auto-summary として明示で渡すので、
+	// ここで設定ファイルを見ないと summary.enabled: true が既定値で上書きされてしまう。
 	profileAutoSummary := config.DefaultAutoSummary
+	if _, supplied := fields["profile"]; !supplied {
+		path, err := config.DefaultConfigPath()
+		if err != nil {
+			return nil, err
+		}
+		file, err := config.Load(path, false)
+		if err != nil {
+			return nil, err
+		}
+		rootCfg := config.Default()
+		file.Apply(&rootCfg)
+		profileAutoSummary = rootCfg.AutoSummary
+	}
 	if _, supplied := fields["profile"]; supplied {
 		if args.Profile == nil {
 			return nil, fmt.Errorf("profile名が空です")
@@ -293,11 +310,8 @@ func (s *Server) startOrAttach(ctx context.Context, raw json.RawMessage) (any, e
 		profileOutputDir = profileCfg.OutputDir
 		profileAutoSummary = profileCfg.AutoSummary
 	}
-	// CLI と同じ既定値を使う。明示指定があればその値を優先する。
-	autoSummary := config.DefaultAutoSummary
-	if profileName != "" && args.AutoSummary == nil {
-		autoSummary = profileAutoSummary
-	}
+	// 設定ファイル (と profile) の値を使う。明示指定があればその値を優先する。
+	autoSummary := profileAutoSummary
 	if args.AutoSummary != nil {
 		autoSummary = *args.AutoSummary
 	}

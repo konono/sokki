@@ -729,12 +729,13 @@ func TestSummarySectionAppliesAllFields(t *testing.T) {
 }
 
 // 設定がない場合は自動要約の既定値を保つこと。
-func TestSummaryEnabledByDefaultInConfig(t *testing.T) {
+// 自動要約は既定で無効 (会議テキストを外部の AI へ送るため、利用者が選んで有効にする)。
+func TestSummaryDisabledByDefaultInConfig(t *testing.T) {
 	f := mustLoad(t, "capture:\n  device: \"X\"\n")
 	cfg := Default()
 	f.Apply(&cfg)
-	if !cfg.AutoSummary {
-		t.Error("設定していないのに自動要約が無効")
+	if cfg.AutoSummary {
+		t.Error("設定していないのに自動要約が有効")
 	}
 }
 
@@ -860,11 +861,51 @@ func TestSummaryDefaultsWhenNothingGiven(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := Resolve(defaults, *parsed, fs, nil)
-	if !got.AutoSummary {
-		t.Error("既定で自動要約が無効")
+	if got.AutoSummary || got.AutoSummarySet {
+		t.Errorf("既定で自動要約が有効、または明示扱い: %v / %v", got.AutoSummary, got.AutoSummarySet)
 	}
 	if got.SummaryMinLines != 8 || got.SummaryMinWait != 90*time.Second || got.SummaryMaxWait != 180*time.Second {
 		t.Errorf("既定値が違う: %d / %v / %v", got.SummaryMinLines, got.SummaryMinWait, got.SummaryMaxWait)
+	}
+}
+
+// 自動要約を CLI・設定ファイル・profile のどれかで明示したかを記録する (起動時の案内に使う)。
+func TestAutoSummarySetTracksExplicitChoice(t *testing.T) {
+	cases := []struct {
+		name, yaml, profile string
+		args                []string
+		wantOn, wantSet     bool
+	}{
+		{"何も無い", "capture:\n  device: X\n", "", nil, false, false},
+		{"フラグで有効", "", "", []string{"--auto-summary"}, true, true},
+		{"フラグで無効", "", "", []string{"--auto-summary=false"}, false, true},
+		{"設定で有効", "summary:\n  enabled: true\n", "", nil, true, true},
+		{"設定で無効", "summary:\n  enabled: false\n", "", nil, false, true},
+		{"profileで有効", "profile:\n  p:\n    summary:\n      enabled: true\n", "p", nil, true, true},
+		{"組み込みen", "", "en", nil, false, false},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			defaults := Default()
+			fs, parsed := newSummaryFlagSet(defaults)
+			if err := fs.Parse(c.args); err != nil {
+				t.Fatal(err)
+			}
+			var file, selected *File
+			if c.yaml != "" {
+				file = mustLoad(t, c.yaml)
+			}
+			if c.profile != "" {
+				var err error
+				if selected, err = file.SelectProfile(c.profile, "test.yaml"); err != nil {
+					t.Fatal(err)
+				}
+			}
+			got := ResolveSelected(defaults, *parsed, fs, file, selected)
+			if got.AutoSummary != c.wantOn || got.AutoSummarySet != c.wantSet {
+				t.Errorf("AutoSummary=%v AutoSummarySet=%v, want %v %v", got.AutoSummary, got.AutoSummarySet, c.wantOn, c.wantSet)
+			}
+		})
 	}
 }
 

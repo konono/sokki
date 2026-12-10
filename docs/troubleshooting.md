@@ -10,7 +10,7 @@
 | Qwen Python / `mlx_audio` が見つからない | `requirements-qwen.txt` を入れたvenvのPythonを `--qwen-python` に絶対パスで指定。別Pythonのpipへ入れていないか確認 |
 | Qwenモデル・`config.json`・`model.safetensors` が見つからない | 指定revisionのディレクトリ全体を取得。Ollama用モデルやWhisper `.bin` は代用不可 |
 | Qwenで `model` / `language` / `prompt` エラー | `--model "" --lang ja` を指定し、`--prompt` と `--server-url` を外す |
-| Claude認証・コマンド起動エラー | sokkiと同じユーザー・PATHで `claude` に認証し、[生成確認](ai.md#setup-claude)を行う。文字起こしのみなら `--auto-summary=false` |
+| Claude認証・コマンド起動エラー | sokkiと同じユーザー・PATHで `claude` に認証し、[生成確認](ai.md#setup-claude)を行う。文字起こしのみなら自動要約を有効にしない（既定は無効。`--auto-summary` や設定ファイルの `summary.enabled: true` を外す） |
 | Ollama接続拒否 / モデル404 | サーバーの起動、URL、`ollama list` を順に確認。**同じサーバー**へ対象モデルをpullしておく |
 | Ollama URLエラー | `http://127.0.0.1:11434` のように数値loopback IPを使用。`localhost` は不可 |
 | Ollama応答理由・JSON・上限エラー | 本体バージョン、モデルのschema/think対応を確認。HTTP200だけでは正常完了と扱わない。前の要約と未反映行は保持 |

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"github.com/konono/sokki/internal/config"
 	"os"
 	"path/filepath"
 	"strings"
@@ -131,6 +132,25 @@ func useStateDir(t *testing.T) {
 	// mux セッションを固定する (別セッションの録音を拾わないため)。
 	t.Setenv("ZELLIJ_SESSION_NAME", "test-mux")
 	t.Setenv("TMUX", "")
+	// 利用者の設定ファイル (~/.config/sokki/config.yaml) を読ませない。
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+}
+
+// writeHomeConfig は useStateDir の HOME に設定ファイルを置く。
+func writeHomeConfig(t *testing.T, body string) {
+	t.Helper()
+	path, err := config.DefaultConfigPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // call はツールを呼んで構造化結果を返す。
@@ -206,11 +226,41 @@ func TestStartOrAttachLaunchesWhenIdle(t *testing.T) {
 	if l.launched != 1 {
 		t.Errorf("起動回数 = %d, want 1", l.launched)
 	}
-	if !l.opt.AutoSummary {
-		t.Error("MCP の既定値で自動要約が無効")
+	if l.opt.AutoSummary {
+		t.Error("設定も指定も無いのに自動要約が有効 (既定は無効)")
 	}
 	if out["attached"] != false || out["id"] != "new1" {
 		t.Errorf("応答が不正: %+v", out)
+	}
+}
+
+// profile なしでも、設定ファイルの summary.enabled に従う (既定値で上書きしない)。
+// 明示した auto_summary はそれより優先する。
+func TestStartOrAttachAutoSummaryFollowsConfig(t *testing.T) {
+	for name, tc := range map[string]struct {
+		config string
+		args   map[string]any
+		want   bool
+	}{
+		"設定で有効":         {"summary:\n  enabled: true\n", nil, true},
+		"設定で無効":         {"summary:\n  enabled: false\n", nil, false},
+		"設定に無い":         {"capture:\n  device: X\n", nil, false},
+		"指定が設定より優先(無効)": {"summary:\n  enabled: true\n", map[string]any{"auto_summary": false}, false},
+		"指定が設定より優先(有効)": {"summary:\n  enabled: false\n", map[string]any{"auto_summary": true}, true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			useStateDir(t)
+			writeHomeConfig(t, tc.config)
+			rec := &session.Record{ID: "new1", PID: os.Getpid(), State: session.StateRecording,
+				PaneRole: "sokki", StartedAt: time.Now(), MuxSession: testMux}
+			l := &mockLauncher{rec: rec}
+			if _, err := call(t, New(l), "start_or_attach", tc.args); err != nil {
+				t.Fatal(err)
+			}
+			if l.opt.AutoSummary != tc.want {
+				t.Errorf("AutoSummary = %v, want %v", l.opt.AutoSummary, tc.want)
+			}
+		})
 	}
 }
 

@@ -656,6 +656,54 @@ func TestFirstRunWithoutTerminalDoesNotSetUp(t *testing.T) {
 	}
 }
 
+// 自動要約は既定で無効。明示していなければ、有効にする方法を起動時に 1 行示す
+// (CLI フラグ・設定ファイルで明示したときは出さない)。
+func TestAutoSummaryOffHint(t *testing.T) {
+	bin := buildSokki(t)
+	devnull, err := os.Open(os.DevNull)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer devnull.Close()
+	for name, tc := range map[string]struct {
+		args     []string
+		config   string
+		wantHint bool
+	}{
+		"何も指定しない":   {nil, "", true},
+		"組み込みen":    {[]string{"--profile", "en"}, "", true},
+		"フラグで無効":    {[]string{"--auto-summary=false"}, "", false},
+		"フラグで有効":    {[]string{"--auto-summary"}, "", false},
+		"設定ファイルで無効": {nil, "summary:\n  enabled: false\n", false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			home := t.TempDir()
+			if tc.config != "" {
+				dir := filepath.Join(home, ".config", "sokki")
+				if err := os.MkdirAll(dir, 0o755); err != nil {
+					t.Fatal(err)
+				}
+				if err := os.WriteFile(filepath.Join(dir, "config.yaml"), []byte(tc.config), 0o644); err != nil {
+					t.Fatal(err)
+				}
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+			defer cancel()
+			// 端末が無く Cohere の環境も無いので、案内の後に準備できずに終了する (録音は始めない)。
+			cmd := exec.CommandContext(ctx, bin, tc.args...)
+			cmd.Env = append(append(os.Environ(), homeEnv(home)...), "XDG_DATA_HOME=")
+			cmd.Stdin = devnull
+			out, _ := cmd.CombinedOutput()
+			if ctx.Err() != nil {
+				t.Fatal("終了しなかった")
+			}
+			if got := strings.Contains(string(out), autoSummaryOffHint); got != tc.wantHint {
+				t.Errorf("案内の有無 = %v, want %v:\n%s", got, tc.wantHint, out)
+			}
+		})
+	}
+}
+
 // 既定が Cohere になっても、旧来の Whisper の --model 指定には、環境の準備より先に
 // Whisper の指定方法を案内する。
 func TestWhisperModelFlagExplainsBackendBeforeSetup(t *testing.T) {
