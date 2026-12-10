@@ -10,7 +10,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/konono/sokki/internal/transcript"
 	"gopkg.in/yaml.v3"
 )
 
@@ -57,6 +56,15 @@ type TranscriptionSection struct {
 	// Replacements は置換辞書。profile で指定すると継承した辞書を丸ごと置き換え、
 	// `replacements: []` で無効にできる。
 	Replacements []replacementEntry `yaml:"replacements"`
+	// Dictionaries は辞書ファイルのパス (書いた順に読む。dictionary.go 参照)。
+	// profile で指定すると継承した一覧を丸ごと置き換え、`dictionaries: []` で無効にできる。
+	Dictionaries []strValue `yaml:"dictionaries"`
+	// BuiltinDictionary は内蔵辞書 (dictionaries/tech-ja.yaml) を使うか (既定: true)。
+	BuiltinDictionary *boolValue `yaml:"builtin_dictionary"`
+
+	// 読み込み・検証済みの置換 (parse で設定する)。
+	inlineEntries []sourcedReplacement
+	dictEntries   []sourcedReplacement
 }
 
 // replacementEntry は置換辞書の 1 件。to は空文字 (= 削除) を許す。
@@ -166,6 +174,9 @@ func parse(path string, raw []byte) (*File, error) {
 	if err := file.validate(path); err != nil {
 		return nil, err
 	}
+	if err := file.loadReplacements(path, path); err != nil {
+		return nil, err
+	}
 	for name, selected := range file.Profile {
 		if !validProfileName(name) {
 			return nil, invalidProfileName(name)
@@ -176,7 +187,14 @@ func parse(path string, raw []byte) (*File, error) {
 		if selected.Profile != nil {
 			return nil, fmt.Errorf("profile.%s.profile は指定できません (%s): profile の入れ子は不可です", name, path)
 		}
-		if err := selected.validate(path + " [profile." + name + "]"); err != nil {
+		where := path + " [profile." + name + "]"
+		if err := selected.validate(where); err != nil {
+			return nil, err
+		}
+		if err := selected.loadReplacements(where, path); err != nil {
+			return nil, err
+		}
+		if err := checkDuplicates(effectiveReplacements(file.Transcription, selected.Transcription)); err != nil {
 			return nil, err
 		}
 	}
@@ -210,9 +228,6 @@ func (f *File) validate(path string) error {
 			if err := requireNonBlank(path, "transcription."+entry.key, entry.value); err != nil {
 				return err
 			}
-		}
-		if _, err := tr.replacements(path); err != nil {
-			return err
 		}
 	}
 	if o := f.Output; o != nil {
@@ -320,8 +335,19 @@ func (f *File) Apply(cfg *Config) {
 		setString(t.QwenModel, &cfg.QwenModel)
 		setString(t.CoherePython, &cfg.CoherePython)
 		setString(t.CohereModel, &cfg.CohereModel)
+		// 置換辞書はキーごとに上書きし、「辞書ファイル + 直接書いた置換」を使う (parse で検証済み)。
+		if t.Dictionaries != nil {
+			cfg.dictReplacements = t.dictEntries
+		}
 		if t.Replacements != nil {
-			cfg.Replacements, _ = t.replacements("") // validate 済み
+			cfg.inlineReplacements = t.inlineEntries
+		}
+		if v, ok := t.BuiltinDictionary.get(); ok {
+			cfg.BuiltinDictionary = v
+		}
+		if t.Dictionaries != nil || t.Replacements != nil {
+			merged := append(append([]sourcedReplacement{}, cfg.dictReplacements...), cfg.inlineReplacements...)
+			cfg.Replacements = plainReplacements(merged)
 		}
 		// model: "" は継承した値を消し、既定の探索順を使う。
 		setString(t.Model, &cfg.Model)
@@ -409,7 +435,7 @@ func configHint() string {
 // transcription.model だけは空 (既定の探索順) を許可するため含めない。
 var nonNullKeys = map[string][]string{
 	"capture": {"device", "type"},
-	"transcription": {"language", "backend", "final_strategy", "qwen_python", "qwen_model", "replacements",
+	"transcription": {"language", "backend", "final_strategy", "qwen_python", "qwen_model", "replacements", "dictionaries", "builtin_dictionary",
 		"cohere_python", "cohere_model"},
 	"translation": {"mode", "model", "ollama_url"},
 	"output":      {"directory"},
@@ -543,25 +569,4 @@ func contains(ss []string, s string) bool {
 		}
 	}
 	return false
-}
-
-// replacements は置換辞書を検証して取り出す。
-func (t *TranscriptionSection) replacements(path string) ([]transcript.Replacement, error) {
-	out := make([]transcript.Replacement, 0, len(t.Replacements))
-	for i, e := range t.Replacements {
-		key := fmt.Sprintf("transcription.replacements[%d]", i)
-		from, ok := e.From.get()
-		if !ok || strings.TrimSpace(from) == "" {
-			return nil, fmt.Errorf("%s.from を指定してください (%s)", key, path)
-		}
-		to, ok := e.To.get()
-		if !ok {
-			return nil, fmt.Errorf("%s.to を指定してください (%s): 削除したい場合は to: \"\" と書きます", key, path)
-		}
-		out = append(out, transcript.Replacement{From: from, To: to})
-	}
-	if _, err := transcript.NewReplacer(out); err != nil {
-		return nil, fmt.Errorf("transcription.replacements: %w (%s)", err, path)
-	}
-	return out, nil
 }

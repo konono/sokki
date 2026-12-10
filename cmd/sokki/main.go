@@ -112,6 +112,9 @@ func main() {
 	if file != nil && configPath != "" {
 		con.Info("設定ファイル : %s", configPath)
 	}
+	if d := describeReplacements(cfg); d != "" {
+		con.Info("置換辞書     : %s", d)
+	}
 	// 自動要約は既定で無効。以前は既定で有効だったので、明示していない人には有効にする方法を示す。
 	if !cfg.AutoSummary && !cfg.AutoSummarySet {
 		con.Info("%s", autoSummaryOffHint)
@@ -455,6 +458,20 @@ func recordStartupFailure(cfg config.Config, cause error) {
 		StartedAt:  time.Now(),
 		Error:      cause.Error(),
 	})
+}
+
+// describeReplacements は使う置換辞書の件数を「内蔵 N 件 + 設定 M 件」の形で返す (無ければ空)。
+func describeReplacements(cfg config.Config) string {
+	builtin, user := cfg.BuiltinReplacements, len(cfg.Replacements)-cfg.BuiltinReplacements
+	switch {
+	case builtin > 0 && user > 0:
+		return fmt.Sprintf("内蔵 %d 件 + 設定 %d 件", builtin, user)
+	case builtin > 0:
+		return fmt.Sprintf("内蔵 %d 件", builtin)
+	case user > 0:
+		return fmt.Sprintf("設定 %d 件", user)
+	}
+	return ""
 }
 
 // loadConfigFile は設定ファイルを読む。

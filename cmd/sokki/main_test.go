@@ -13,9 +13,11 @@ import (
 	"sync"
 	"time"
 
+	"github.com/konono/sokki/internal/config"
 	"github.com/konono/sokki/internal/mcp"
 	"github.com/konono/sokki/internal/panecom"
 	"github.com/konono/sokki/internal/session"
+	"github.com/konono/sokki/internal/transcript"
 	"github.com/konono/sokki/internal/version"
 	"testing"
 )
@@ -953,5 +955,22 @@ func TestUpdateRejectsExtraArgs(t *testing.T) {
 	out, code := runSokki(t, bin, t.TempDir(), "update", "now")
 	if code != 2 || !strings.Contains(out, "sokki update -") || strings.Contains(out, "確認しています") {
 		t.Errorf("exit=%d output:\n%s", code, out)
+	}
+}
+
+func TestDescribeReplacements(t *testing.T) {
+	r := func(n int) []transcript.Replacement { return make([]transcript.Replacement, n) }
+	for _, c := range []struct {
+		cfg  config.Config
+		want string
+	}{
+		{config.Config{Replacements: r(105), BuiltinReplacements: 105}, "内蔵 105 件"},
+		{config.Config{Replacements: r(136), BuiltinReplacements: 105}, "内蔵 105 件 + 設定 31 件"},
+		{config.Config{Replacements: r(3)}, "設定 3 件"},
+		{config.Config{}, ""},
+	} {
+		if got := describeReplacements(c.cfg); got != c.want {
+			t.Errorf("got %q, want %q", got, c.want)
+		}
 	}
 }

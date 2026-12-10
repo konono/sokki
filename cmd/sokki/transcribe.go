@@ -93,6 +93,9 @@ func runTranscribe(args []string) int {
 	if file != nil && o.configPath != "" {
 		con.Info("設定ファイル : %s", o.configPath)
 	}
+	if d := describeReplacements(cfg); d != "" {
+		con.Info("置換辞書     : %s", d)
+	}
 	interactive := isTerminal(os.Stdin) && isTerminal(os.Stderr)
 	if err := app.EnsureCohere(ctx, &cfg, os.Stdin, os.Stderr, interactive); err != nil {
 		fmt.Fprintf(os.Stderr, "エラー: %v\n", err)
