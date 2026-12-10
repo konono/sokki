@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/konono/sokki/internal/config"
+	"github.com/konono/sokki/internal/glossary"
 	"github.com/konono/sokki/internal/mcp"
 	"github.com/konono/sokki/internal/panecom"
 	"github.com/konono/sokki/internal/session"
@@ -970,6 +971,20 @@ func TestDescribeReplacements(t *testing.T) {
 		{config.Config{}, ""},
 	} {
 		if got := describeReplacements(c.cfg); got != c.want {
+			t.Errorf("got %q, want %q", got, c.want)
+		}
+	}
+	terms := func(n int) []glossary.Term { return make([]glossary.Term, n) }
+	for _, c := range []struct {
+		cfg  config.Config
+		want string
+	}{
+		{config.Config{Terms: terms(445), BuiltinTerms: 445}, "内蔵 445 語"},
+		{config.Config{Terms: terms(450), BuiltinTerms: 445}, "内蔵 445 語 + 設定 5 語"},
+		{config.Config{Terms: terms(2)}, "設定 2 語"},
+		{config.Config{}, ""},
+	} {
+		if got := describeTerms(c.cfg); got != c.want {
 			t.Errorf("got %q, want %q", got, c.want)
 		}
 	}

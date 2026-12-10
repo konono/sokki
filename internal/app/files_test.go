@@ -7,12 +7,14 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/konono/sokki/internal/config"
+	"github.com/konono/sokki/internal/glossary"
 	"github.com/konono/sokki/internal/summarizer"
 	"github.com/konono/sokki/internal/ui"
 )
@@ -732,6 +734,11 @@ func TestRecognitionFingerprintCoversRuntime(t *testing.T) {
 	c2.CoherePython = py + "-other"
 	if recognitionFingerprint(c1, "/m") == recognitionFingerprint(c2, "/m") {
 		t.Error("Python 環境の変更が指紋に入らない")
+	}
+	c3 := base
+	c3.Terms = append(slices.Clone(base.Terms), glossary.Term{Term: "sokki", Readings: []string{"ソッキ"}})
+	if recognitionFingerprint(c3, "/m") == fp {
+		t.Error("用語集の変更が指紋に入らない")
 	}
 }
 

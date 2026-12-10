@@ -59,13 +59,16 @@ transcription:
   # 書いたとおりに一致した部分だけを置き換える。to: "" で削除。長い from を優先。
   # profile で書くと元の辞書を丸ごと置き換える (replacements: [] で無効化)。
   # 辞書ファイルに分ける場合は dictionaries にパスを並べる (書いた順に読む。相対パスはこの
-  # ファイルのある場所が基準、~/ はホーム)。辞書ファイルには replacements: の一覧だけを書く。
-  # 自分の辞書の中で from が重複するとエラー。
+  # ファイルのある場所が基準、~/ はホーム)。辞書ファイルには replacements: と terms: を書く。
+  # terms: は用語集 (term: 正しい表記、readings: 読み)。読みが少しずれた認識結果も直す。
+  # keep: は用語集で直さない語の一覧。知らないキーは警告して読み飛ばす。
+  # 自分の辞書の中で from・term が重複するとエラー。
   # dictionaries:
   #   - ~/.config/sokki/dictionaries/private.yaml
   #
-  # 技術・製品名の辞書 (dictionaries/tech-ja.yaml) は内蔵されていて、既定で使う。
-  # 同じ from を自分の辞書に書くとそちらを使う (to に from と同じ語を書けばその語を止められる)。
+  # 技術・製品名の辞書 (dictionaries/tech-ja.yaml) と用語集 (dictionaries/terms-ja.yaml) は
+  # 内蔵されていて、既定で使う。同じ from・term を自分の辞書に書くとそちらを使う
+  # (to に from と同じ語を書けばその語を止められる)。
   # 内蔵の辞書を使わない場合は false。
   # builtin_dictionary: true
   # replacements:

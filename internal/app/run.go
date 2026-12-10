@@ -54,7 +54,7 @@ func Run(ctx context.Context, cfg config.Config, con *ui.Console) error {
 	if err := cfg.ValidateTranslation(); err != nil {
 		return fail(err)
 	}
-	if _, err := transcript.NewReplacer(cfg.Replacements); err != nil {
+	if _, err := cfg.NewReplacer(); err != nil {
 		return fail(err)
 	}
 	if cfg.Backend == config.BackendWhisper {
@@ -466,7 +466,7 @@ func transcribeLoopTranslated(ctx context.Context, cfg config.Config, client tra
 		traceDir = traceDirs[0]
 	}
 	// 置換辞書は設定読込時と Run の開始時に検証済み。
-	rep, _ := transcript.NewReplacer(cfg.Replacements)
+	rep, _ := cfg.NewReplacer()
 	for ev := range events {
 		if ctx.Err() != nil {
 			continue
