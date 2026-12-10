@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/konono/sokki/dictionaries"
 	"github.com/konono/sokki/internal/transcript"
 	"gopkg.in/yaml.v3"
 )
@@ -22,6 +23,10 @@ import (
 //
 // 実際に使う辞書は「辞書ファイル (書いた順) + 直接書いた置換」。from が重複していれば、
 // どちらを使うか分からないのでエラーにする (両方の出どころを示す)。
+//
+// これとは別に、内蔵辞書 (dictionaries.TechJA) を既定で使う (transcription.builtin_dictionary:
+// false で無効)。内蔵辞書と同じ from を辞書ファイルや replacements に書いた場合は、
+// 書いた方を使う (内蔵辞書の語を直す・止める手段。to に from と同じ語を書けば止められる)。
 // profile はキーごとに上書きする (profile の dictionaries は root の dictionaries を、
 // profile の replacements は root の replacements を丸ごと置き換える)。
 
@@ -104,6 +109,11 @@ func loadDictionaryFile(path string) ([]sourcedReplacement, error) {
 		}
 		return nil, fmt.Errorf("辞書ファイルを開けません (%s): %w", path, err)
 	}
+	return parseDictionary(raw, path)
+}
+
+// parseDictionary は辞書ファイルの内容を厳格に解釈する。name はエラー表示用。
+func parseDictionary(raw []byte, path string) ([]sourcedReplacement, error) {
 	var file dictionaryFile
 	dec := yaml.NewDecoder(bytes.NewReader(raw))
 	dec.KnownFields(true)
@@ -185,4 +195,39 @@ func effectiveReplacements(root, selected *TranscriptionSection) []sourcedReplac
 		}
 	}
 	return append(append([]sourcedReplacement{}, dicts...), inline...)
+}
+
+// builtinEntries は内蔵辞書。同梱の辞書が壊れていればテストで分かる (TestBuiltinDictionary)。
+var builtinEntries = mustParseBuiltinDictionary()
+
+func mustParseBuiltinDictionary() []transcript.Replacement {
+	entries, err := parseDictionary(dictionaries.TechJA, "(内蔵) "+dictionaries.TechJAName)
+	if err == nil {
+		err = checkDuplicates(entries)
+	}
+	if err != nil {
+		panic(err)
+	}
+	return plainReplacements(entries)
+}
+
+// addBuiltinDictionary は cfg.BuiltinDictionary なら内蔵辞書を cfg.Replacements に加える。
+// 辞書ファイルや replacements に同じ from があれば、そちらを使う (内蔵辞書の語は使わない)。
+func addBuiltinDictionary(cfg *Config) {
+	cfg.BuiltinReplacements = 0
+	if !cfg.BuiltinDictionary {
+		return
+	}
+	user := make(map[string]bool, len(cfg.Replacements))
+	for _, r := range cfg.Replacements {
+		user[r.From] = true
+	}
+	merged := make([]transcript.Replacement, 0, len(builtinEntries)+len(cfg.Replacements))
+	for _, r := range builtinEntries {
+		if !user[r.From] {
+			merged = append(merged, r)
+		}
+	}
+	cfg.BuiltinReplacements = len(merged)
+	cfg.Replacements = append(merged, cfg.Replacements...)
 }

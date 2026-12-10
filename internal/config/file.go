@@ -59,6 +59,8 @@ type TranscriptionSection struct {
 	// Dictionaries は辞書ファイルのパス (書いた順に読む。dictionary.go 参照)。
 	// profile で指定すると継承した一覧を丸ごと置き換え、`dictionaries: []` で無効にできる。
 	Dictionaries []strValue `yaml:"dictionaries"`
+	// BuiltinDictionary は内蔵辞書 (dictionaries/tech-ja.yaml) を使うか (既定: true)。
+	BuiltinDictionary *boolValue `yaml:"builtin_dictionary"`
 
 	// 読み込み・検証済みの置換 (parse で設定する)。
 	inlineEntries []sourcedReplacement
@@ -340,6 +342,9 @@ func (f *File) Apply(cfg *Config) {
 		if t.Replacements != nil {
 			cfg.inlineReplacements = t.inlineEntries
 		}
+		if v, ok := t.BuiltinDictionary.get(); ok {
+			cfg.BuiltinDictionary = v
+		}
 		if t.Dictionaries != nil || t.Replacements != nil {
 			merged := append(append([]sourcedReplacement{}, cfg.dictReplacements...), cfg.inlineReplacements...)
 			cfg.Replacements = plainReplacements(merged)
@@ -430,7 +435,7 @@ func configHint() string {
 // transcription.model だけは空 (既定の探索順) を許可するため含めない。
 var nonNullKeys = map[string][]string{
 	"capture": {"device", "type"},
-	"transcription": {"language", "backend", "final_strategy", "qwen_python", "qwen_model", "replacements", "dictionaries",
+	"transcription": {"language", "backend", "final_strategy", "qwen_python", "qwen_model", "replacements", "dictionaries", "builtin_dictionary",
 		"cohere_python", "cohere_model"},
 	"translation": {"mode", "model", "ollama_url"},
 	"output":      {"directory"},

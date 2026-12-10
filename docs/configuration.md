@@ -61,14 +61,14 @@ output:
 認識した文に機械的に当てるので、どの backend でも使えます。特に Cohere / Qwen は `--prompt`
 （固有名詞のヒント）が使えないため、表記を直す手段はこれだけです。
 
-置換は設定ファイルに直接書くか、辞書ファイルに分けて `transcription.dictionaries` で読み込みます。
-両方を併用できます。
+sokki には技術・製品名の辞書が内蔵されていて、設定ファイルに何も書かなくても使われます
+（下記「内蔵の辞書」）。自分の辞書は、設定ファイルに直接書くか、辞書ファイルに分けて
+`transcription.dictionaries` で読み込みます。両方を併用できます。
 
 ```yaml
 transcription:
   # 辞書ファイル (複数可、書いた順に読む)
   dictionaries:
-    - /path/to/sokki/dictionaries/tech-ja.yaml   # sokki 同梱の技術・製品名の辞書
     - ~/.config/sokki/dictionaries/private.yaml  # 手元だけに置く辞書 (顧客名など)
   # 設定ファイルに直接書く置換
   replacements:
@@ -82,27 +82,34 @@ transcription:
 
 ```yaml
 replacements:
-  - from: "オープンシフト"
-    to: "OpenShift"
+  - from: "エーシー商事"
+    to: "AC商事"
 ```
 
 - 画面表示・保存・要約・翻訳のすべてに、置換後の文が使われます（音声は対象外）。
 - 書いた文字列と完全に一致した部分だけを置き換えます。大文字・小文字、全角・半角は区別します。
 - 同じ位置に複数の `from` が当てはまる場合は長い方を優先します。置換後の文字列をさらに置換することはありません。
-- 実際に使う辞書は「辞書ファイル (書いた順) + 直接書いた `replacements`」です。
-  `from` が重複していると、どこの何件目と重なったかを示してエラーになります。`from` が空の場合もエラーです。
+- 自分の辞書は「辞書ファイル (書いた順) + 直接書いた `replacements`」です。
+  この中で `from` が重複していると、どこの何件目と重なったかを示してエラーになります。`from` が空の場合もエラーです。
 - `dictionaries` の相対パスは設定ファイルのあるディレクトリが基準です。`~/` はホームディレクトリを表します。
   見つからないファイルはエラーになります。
 - profile は `dictionaries` と `replacements` をそれぞれ丸ごと置き換えます。たとえば profile に
   `dictionaries` だけを書くと、辞書ファイルの一覧は profile のものになり、`replacements` は共通の設定を引き継ぎます
   （`dictionaries: []` / `replacements: []` で無効化）。
+- 録音と `sokki transcribe` の開始時に、使う辞書の件数を表示します（例: `置換辞書     : 内蔵 105 件 + 設定 31 件`）。
 
-#### 同梱の辞書
+#### 内蔵の辞書
 
-sokki のリポジトリとリリースのアーカイブに、`dictionaries/tech-ja.yaml` が入っています。
+sokki には [`dictionaries/tech-ja.yaml`](../dictionaries/tech-ja.yaml) が内蔵されています。
 実際の会議で見つかった、Red Hat・OpenShift・Kubernetes・Claude Code などの製品名と、一般の用語の誤認識を集めたものです。
-製品名は英語表記にそろえます（例: オープンシフト → OpenShift）。読み込むのは `dictionaries` に書いたときだけです。
-表記を変えたい場合は、コピーして自分用に直してください。
+製品名は英語表記にそろえます（例: オープンシフト → OpenShift）。辞書は実行ファイルに入っているので、
+`sokki update` で sokki を更新すると辞書も新しくなります。
+
+- **内蔵の語を直す**: 辞書ファイルか `replacements` に同じ `from` を書くと、内蔵の語の代わりにそちらを使います（エラーにはなりません）。
+- **内蔵の語を止める**: `to` に `from` と同じ語を書きます（例: `from: "アンソロピック"` / `to: "アンソロピック"`）。
+- **内蔵の辞書を使わない**: `transcription.builtin_dictionary: false`。profile ごとにも切り替えられます。
+
+足したい語がある場合は、リポジトリの `dictionaries/tech-ja.yaml` への PR を歓迎します（顧客名など手元だけの語は自分の辞書ファイルへ）。
 
 ### 優先順位
 

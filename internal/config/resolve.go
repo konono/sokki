@@ -65,6 +65,9 @@ func resolve(base, parsed Config, fs *flag.FlagSet, file, selected *File) Config
 		}
 	}
 
+	// 内蔵辞書を加える (設定ファイルに書いた置換が優先)。
+	addBuiltinDictionary(&out)
+
 	// final_strategy をどこでも指定していなければ、backend に合った既定を使う。
 	if !explicit["final-strategy"] && !file.setsFinalStrategy() && !selected.setsFinalStrategy() {
 		out.FinalStrategy = DefaultFinalStrategy(out.Backend)

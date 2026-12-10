@@ -60,10 +60,14 @@ transcription:
   # profile で書くと元の辞書を丸ごと置き換える (replacements: [] で無効化)。
   # 辞書ファイルに分ける場合は dictionaries にパスを並べる (書いた順に読む。相対パスはこの
   # ファイルのある場所が基準、~/ はホーム)。辞書ファイルには replacements: の一覧だけを書く。
-  # sokki 同梱の dictionaries/tech-ja.yaml は技術・製品名の辞書。from の重複はエラー。
+  # 自分の辞書の中で from が重複するとエラー。
   # dictionaries:
-  #   - /path/to/sokki/dictionaries/tech-ja.yaml
   #   - ~/.config/sokki/dictionaries/private.yaml
+  #
+  # 技術・製品名の辞書 (dictionaries/tech-ja.yaml) は内蔵されていて、既定で使う。
+  # 同じ from を自分の辞書に書くとそちらを使う (to に from と同じ語を書けばその語を止められる)。
+  # 内蔵の辞書を使わない場合は false。
+  # builtin_dictionary: true
   # replacements:
   #   - from: "ソッキ"
   #     to: "sokki"

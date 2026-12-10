@@ -68,8 +68,13 @@ type Config struct {
 	CoherePython  string // Cohere 専用の隔離 Python 実行ファイル
 	CohereModel   string // ローカルの Cohere Transcribe 2 モデルディレクトリ
 	// Replacements は認識結果に当てる置換辞書
-	// (transcription.dictionaries の辞書ファイル + transcription.replacements)。
+	// (内蔵辞書 + transcription.dictionaries の辞書ファイル + transcription.replacements)。
+	// 内蔵辞書は Resolve で加える (File.Apply だけでは加わらない)。
 	Replacements []transcript.Replacement
+	// BuiltinDictionary は内蔵辞書を使うか (transcription.builtin_dictionary、既定: true)。
+	BuiltinDictionary bool
+	// BuiltinReplacements は Replacements のうち内蔵辞書から入った件数 (表示用)。
+	BuiltinReplacements int
 	// 設定ファイルの層を重ねるときに、キーごとに上書きするための内訳。
 	dictReplacements   []sourcedReplacement
 	inlineReplacements []sourcedReplacement
@@ -117,6 +122,8 @@ func Default() Config {
 		Device:    DefaultDevice,
 		Language:  "ja",
 		OutputDir: "transcripts",
+		// 内蔵の置換辞書 (製品名など) は既定で使う。
+		BuiltinDictionary: true,
 		// 約 0.5 秒の無音で発話の終わりとみなし、確定する。
 		SilenceHangover: 500 * time.Millisecond,
 		MinSpeech:       400 * time.Millisecond,

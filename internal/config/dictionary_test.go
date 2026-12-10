@@ -248,3 +248,107 @@ func TestShippedDictionariesLoad(t *testing.T) {
 		}
 	}
 }
+
+func findRepl(rs []transcript.Replacement, from string) (string, int) {
+	to, n := "", 0
+	for _, r := range rs {
+		if r.From == from {
+			to, n = r.To, n+1
+		}
+	}
+	return to, n
+}
+
+// 内蔵辞書は壊れておらず、設定ファイルが無くても既定で使われる。
+func TestBuiltinDictionaryByDefault(t *testing.T) {
+	if len(builtinEntries) < 50 {
+		t.Fatalf("内蔵辞書が少なすぎる: %d", len(builtinEntries))
+	}
+	cfg := resolveWith(t, nil, "")
+	if to, n := findRepl(cfg.Replacements, "オープンシフト"); n != 1 || to != "OpenShift" {
+		t.Fatalf("内蔵辞書が使われていない: %q %d", to, n)
+	}
+	if cfg.BuiltinReplacements != len(builtinEntries) || len(cfg.Replacements) != len(builtinEntries) {
+		t.Fatalf("件数: builtin=%d all=%d want %d", cfg.BuiltinReplacements, len(cfg.Replacements), len(builtinEntries))
+	}
+	// 設定ファイルに辞書を書いても、内蔵辞書は残る。
+	cfg = resolveWith(t, nil, "transcription:\n  replacements:\n    - from: \"ソッキ\"\n      to: \"sokki\"\n")
+	if _, n := findRepl(cfg.Replacements, "オープンシフト"); n != 1 {
+		t.Fatal("replacements を書くと内蔵辞書が消えた")
+	}
+	if cfg.BuiltinReplacements != len(builtinEntries) || len(cfg.Replacements) != len(builtinEntries)+1 {
+		t.Fatalf("件数: builtin=%d all=%d", cfg.BuiltinReplacements, len(cfg.Replacements))
+	}
+}
+
+// 内蔵辞書と同じ from を書いたら、エラーにせず書いた方を使う
+// (to に from と同じ語を書けば、その語の置換を止められる)。
+func TestUserEntriesOverrideBuiltin(t *testing.T) {
+	dir := t.TempDir()
+	writeFiles(t, dir, map[string]string{
+		"private.yaml": dict("アンシブル", "アンシブル"),
+		"config.yaml": `
+transcription:
+  dictionaries: [private.yaml]
+  replacements:
+    - from: "オープンシフト"
+      to: "Red Hat OpenShift"
+`,
+	})
+	f, err := Load(filepath.Join(dir, "config.yaml"), true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs, parsed := newTestFlagSet(Default())
+	cfg := Resolve(Default(), *parsed, fs, f)
+	for from, want := range map[string]string{"オープンシフト": "Red Hat OpenShift", "アンシブル": "アンシブル", "クバネティス": "Kubernetes"} {
+		if to, n := findRepl(cfg.Replacements, from); n != 1 || to != want {
+			t.Errorf("%s: to=%q 件数=%d, want %q 1 件", from, to, n, want)
+		}
+	}
+	if cfg.BuiltinReplacements != len(builtinEntries)-2 {
+		t.Errorf("BuiltinReplacements = %d, want %d", cfg.BuiltinReplacements, len(builtinEntries)-2)
+	}
+	rep, err := transcript.NewReplacer(cfg.Replacements)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := rep.Apply("オープンシフトとアンシブル"); got != "Red Hat OpenShiftとアンシブル" {
+		t.Fatalf("Apply = %q", got)
+	}
+}
+
+// builtin_dictionary: false で内蔵辞書を使わない。profile ごとに切り替えられる。
+func TestBuiltinDictionarySwitch(t *testing.T) {
+	path := writeConfig(t, `
+transcription:
+  builtin_dictionary: false
+  replacements:
+    - from: "ソッキ"
+      to: "sokki"
+profile:
+  on:
+    transcription:
+      builtin_dictionary: true
+`)
+	f, err := Load(path, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	fs, parsed := newTestFlagSet(Default())
+	cfg := ResolveSelected(Default(), *parsed, fs, f, nil)
+	if len(cfg.Replacements) != 1 || cfg.BuiltinReplacements != 0 {
+		t.Fatalf("無効なのに内蔵辞書が入った: %d 件 (内蔵 %d)", len(cfg.Replacements), cfg.BuiltinReplacements)
+	}
+	sel, err := f.SelectProfile("on", path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg = ResolveSelected(Default(), *parsed, fs, f, sel)
+	if cfg.BuiltinReplacements != len(builtinEntries) || len(cfg.Replacements) != len(builtinEntries)+1 {
+		t.Fatalf("profile で有効にしても入らない: %d 件 (内蔵 %d)", len(cfg.Replacements), cfg.BuiltinReplacements)
+	}
+	if _, err := Load(writeConfig(t, "transcription:\n  builtin_dictionary: \"no\"\n"), true); err == nil {
+		t.Fatal("真偽値以外を受け付けた")
+	}
+}
