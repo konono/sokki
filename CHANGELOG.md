@@ -1,5 +1,24 @@
 # Changelog
 
+## [1.0.0](https://github.com/konono/sokki/compare/v0.3.0...v1.0.0) (2026-12-10)
+
+
+### ⚠ BREAKING CHANGES
+
+* auto-summary is off unless enabled with
+
+### Features
+
+* correct terms whose reading is close with a built-in glossary ([#26](https://github.com/konono/sokki/issues/26)) ([21cfed9](https://github.com/konono/sokki/commit/21cfed9d1a1d587d01cd9625a8e110b77c7fb681))
+* multiple dictionary files and a built-in tech dictionary ([#25](https://github.com/konono/sokki/issues/25)) ([3a5790d](https://github.com/konono/sokki/commit/3a5790d29b177d7b4c3190992e87c5ca28b41683))
+* shorter --help, grouped option list and Japanese flag errors ([#21](https://github.com/konono/sokki/issues/21)) ([0f1ace6](https://github.com/konono/sokki/commit/0f1ace6d7205721c60af93c70dc4ec36e7b5a878))
+* turn auto-summary off by default ([#24](https://github.com/konono/sokki/issues/24)) ([3443ca8](https://github.com/konono/sokki/commit/3443ca8d1d33690263faf9b28320f503377ccfa4))
+
+
+### Bug Fixes
+
+* close open IPC connections so Server.Close does not hang ([#20](https://github.com/konono/sokki/issues/20)) ([3903e12](https://github.com/konono/sokki/commit/3903e12e396ad20e3c454b7ad0b8c2506dfdf371))
+
 ## [0.3.0](https://github.com/konono/sokki/compare/v0.2.0...v0.3.0) (2026-12-09)
 
 
