@@ -169,7 +169,7 @@ terms:
   - term: "Device Edge"
     readings: ["デバイスエッジ"]
   - term: "DevSecOps"
-    readings: ["デビセックオプス"]
+    readings: ["デブセックオプス", "デブセコップス", "デビセックオプス"]
   - term: "DevSpaces"
     readings: ["デブスペース", "デブスペーシズ"]
   - term: "DGX"
@@ -599,7 +599,7 @@ terms:
   - term: "OpenShift Container Platform"
     readings: ["オープンシフトコンテナプラットフォーム", "オープンシフトコンテナープラットフォーム"]
   - term: "OpenShift Lightspeed"
-    readings: ["オープンシストライトスピード", "オープンシフトライトスピード"]
+    readings: ["オープンシフトライトスピード", "オープンシストライトスピード"]
   - term: "OpenShift Logging"
     readings: ["オープンシフトロギング"]
   - term: "OpenShift Monitoring"
@@ -885,7 +885,7 @@ terms:
   - term: "オブザーバビリティ"
     readings: ["オブザーバビリティー", "オブザバビリティ"]
   - term: "オンプレミス"
-    readings: ["オンプレ", "オンプレミセス"]
+    readings: ["オンプレミセス"]
   - term: "クラスター"
     readings: ["クラスタ"]
   - term: "チャットボット"

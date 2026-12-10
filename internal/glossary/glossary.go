@@ -64,14 +64,15 @@ type Glossary struct {
 const minInnerMorae = 5
 
 var (
-	reAcronym    = regexp.MustCompile(`^[A-Z0-9\-]{2,8}$`)
-	reASCIIWord  = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]{3,}$`)
-	reTermParts  = regexp.MustCompile(`[ァ-ヴー]+|[A-Za-z0-9][A-Za-z0-9.]*`)
-	reToken      = regexp.MustCompile(`(?s)[ァ-ヴー]+|[A-Za-z0-9](?:[A-Za-z0-9.]*[A-Za-z0-9])?|[ぁ-ゖー]+| |.`)
-	reNotAlnum   = regexp.MustCompile(`[^a-z0-9]`)
-	reNotLetters = regexp.MustCompile(`[^A-Za-z]`)
-	reSpace      = regexp.MustCompile(`\s`)
-	reAlnum      = regexp.MustCompile(`[A-Za-z0-9][A-Za-z0-9.]*`)
+	reAcronym     = regexp.MustCompile(`^[A-Z0-9\-]{2,8}$`)
+	reASCIIWord   = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9]{3,}$`)
+	reTermParts   = regexp.MustCompile(`[ァ-ヴー]+|[A-Za-z0-9][A-Za-z0-9.]*`)
+	reToken       = regexp.MustCompile(`(?s)[ァ-ヴー]+|[A-Za-z0-9](?:[A-Za-z0-9.]*[A-Za-z0-9])?|[ぁ-ゖー]+| |.`)
+	reNotAlnum    = regexp.MustCompile(`[^a-z0-9]`)
+	reNotLetters  = regexp.MustCompile(`[^A-Za-z]`)
+	reSpace       = regexp.MustCompile(`\s`)
+	reAlnum       = regexp.MustCompile(`[A-Za-z0-9][A-Za-z0-9.]*`)
+	reDigitOrMark = regexp.MustCompile(`[^A-Za-z]`)
 )
 
 // New は用語集を作る。同じ読みが複数の用語にあれば、先に書いた用語を使う。
@@ -128,9 +129,12 @@ func New(terms []Term, guard, keep []string) *Glossary {
 		}
 		// カタカナの用語そのものも読みとして持つ (途中一致で、短い読みが用語の一部に当たるのを防ぐ。
 		// 「テレメトリーデータ」のテレメトリーを、読み「テレメトリ」で直さない)
+		// カタカナの用語は、読みが近い認識結果も直す (「リサインメント」→「リファインメント」)
 		if nt := normalize(term); isAllKatakana(nt) {
 			setDefault(g.exact, nt, term)
-			g.maxMorae = max(g.maxMorae, len(morae(nt)))
+			ms := morae(nt)
+			g.maxMorae = max(g.maxMorae, len(ms))
+			g.entries = append(g.entries, entry{term, ms})
 		}
 		for _, r := range t.Readings {
 			r = reAlnum.ReplaceAllStringFunc(normalize(r), func(c string) string {
@@ -242,15 +246,20 @@ func (g *Glossary) correctRun(parts []string, log *[]Change) string {
 	if g.keep[raw] {
 		return raw
 	}
-	if g.termsNorm[reSpace.ReplaceAllString(strings.ToLower(raw), "")] {
-		return raw
-	}
 	if isASCII(raw) {
-		// 英数字だけのかたまりは、記号・大小文字だけが違う用語なら直す (LLMD → llm-d)。ほかは触らない
+		// 英数字だけのかたまりは、記号・大小文字だけが違う用語なら直す (LLMD → llm-d、NFSV4 → NFSv4)。
+		// 大文字・小文字だけが違う普通の英単語 (teams → Teams) は、英語の文を変えないよう直さない。
 		k := reNotAlnum.ReplaceAllString(strings.ToLower(raw), "")
-		if term, ok := g.alnum[k]; ok && len(k) >= 4 && term != raw {
-			return rep(log, raw, term, "alnum")
+		term, ok := g.alnum[k]
+		if !ok || len(k) < 4 || term == raw {
+			return raw
 		}
+		if strings.EqualFold(raw, term) && !reDigitOrMark.MatchString(raw) {
+			return raw
+		}
+		return rep(log, raw, term, "alnum")
+	}
+	if g.termsNorm[reSpace.ReplaceAllString(strings.ToLower(raw), "")] {
 		return raw
 	}
 	var b strings.Builder

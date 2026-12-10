@@ -193,3 +193,32 @@ func TestInnerMatch(t *testing.T) {
 		}
 	}
 }
+
+// 英字だけのかたまりは、数字・記号を含むときだけ大文字・小文字の違いを直す。普通の英単語は変えない。
+func TestASCIICase(t *testing.T) {
+	g := New([]Term{
+		{"NFSv4", []string{"エヌエフエスブイフォー"}},
+		{"FS.com", []string{"エフエスドットコム"}},
+		{"Teams", []string{"チームズ"}},
+		{"llm-d", []string{"エルエルエムディー"}},
+	}, nil, nil)
+	for in, want := range map[string]string{
+		"NFSV4の設定":  "NFSv4の設定",
+		"fs.comで買う": "FS.comで買う",
+		"LLMDを試す":   "llm-dを試す",
+		"teamsで話す":  "teamsで話す",
+		"Teamsで話す":  "Teamsで話す",
+	} {
+		if got := g.Correct(in); got != want {
+			t.Errorf("Correct(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// カタカナの用語は、用語そのものに読みが近い認識結果も直す。
+func TestKatakanaTermFuzzy(t *testing.T) {
+	g := New([]Term{{"リファインメント", []string{"リファイメント"}}}, nil, nil)
+	if got := g.Correct("リサインメントの設定"); got != "リファインメントの設定" {
+		t.Fatalf("got %q", got)
+	}
+}
