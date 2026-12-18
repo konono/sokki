@@ -129,7 +129,91 @@ func Clean(text string) string {
 	for _, tag := range []string{"[BLANK_AUDIO]", "[_BEG_]", "(音楽)", "（音楽）", "[音楽]"} {
 		text = strings.ReplaceAll(text, tag, " ")
 	}
-	return strings.TrimSpace(strings.Join(strings.Fields(text), " "))
+	text = strings.TrimSpace(strings.Join(strings.Fields(text), " "))
+	return collapseRepeats(text)
+}
+
+// 繰り返しループの判定。ASR のデコーダは、ある語の次に最も来やすい語が
+// その語自身になると抜け出せず、「まあまあまあ…」「これで、これで、…」を
+// 出力の上限まで続けることがある。同じ塊が loopMinRepeats 回以上続き、
+// 合計 loopMinRunes 文字以上になったら、loopKeepRepeats 回分に縮める。
+// 回数と合計の下限で、本物の繰り返し (「はいはいはい」「ありがとうございました。」×3、
+// 言い直しの「テーマ、テーマ、…」×6 など) を残す。実際のループは数十〜数百回続く。
+const (
+	loopMaxBlockRunes = 32
+	loopMinRepeats    = 8
+	loopMinRunes      = 16
+	loopKeepRepeats   = 2
+	loopMaxPasses     = 4
+)
+
+// collapseRepeats は text 中の繰り返しループを縮める。
+// ループが崩れながら続く場合 (「これで、これで、これ、これ、、、」) に備え、
+// 変化がなくなるまで数回繰り返す。読点の連続 (「、、、」) は 1 つにする。
+func collapseRepeats(text string) string {
+	rs := []rune(text)
+	for pass := 0; pass < loopMaxPasses; pass++ {
+		next, changed := collapseRepeatsOnce(rs)
+		next = squeezeCommas(next)
+		if !changed && len(next) == len(rs) {
+			break
+		}
+		rs = next
+	}
+	return string(rs)
+}
+
+func collapseRepeatsOnce(rs []rune) ([]rune, bool) {
+	out := make([]rune, 0, len(rs))
+	changed := false
+	for i := 0; i < len(rs); {
+		size, repeats := loopAt(rs, i)
+		if size == 0 {
+			out = append(out, rs[i])
+			i++
+			continue
+		}
+		out = append(out, rs[i:i+size*loopKeepRepeats]...)
+		i += size * repeats
+		changed = true
+	}
+	return out, changed
+}
+
+// loopAt は rs[i:] の先頭から始まるループの塊の長さと繰り返し回数を返す。
+// ループでなければ 0, 0。最も短い塊を選ぶ (「ハハハ…」を「ハハ」単位にしない)。
+func loopAt(rs []rune, i int) (int, int) {
+	for size := 1; size <= loopMaxBlockRunes && i+size*loopMinRepeats <= len(rs); size++ {
+		repeats := 1
+		for j := i + size; j+size <= len(rs) && runesEqual(rs[i:i+size], rs[j:j+size]); j += size {
+			repeats++
+		}
+		if repeats >= loopMinRepeats && size*repeats >= loopMinRunes {
+			return size, repeats
+		}
+	}
+	return 0, 0
+}
+
+func runesEqual(a, b []rune) bool {
+	for k := range a {
+		if a[k] != b[k] {
+			return false
+		}
+	}
+	return true
+}
+
+// squeezeCommas は同じ読点の連続を 1 つにする。句点・三点リーダーは触らない。
+func squeezeCommas(rs []rune) []rune {
+	out := rs[:0:0]
+	for i, r := range rs {
+		if i > 0 && rs[i-1] == r && (r == '、' || r == '，' || r == ',') {
+			continue
+		}
+		out = append(out, r)
+	}
+	return out
 }
 
 // IsNoise はテキスト全体が無音由来の定型句かどうかを判定する。
