@@ -7,6 +7,7 @@ import base64
 import contextlib
 import io
 import json
+import math
 import os
 import sys
 import wave
@@ -56,6 +57,23 @@ def total_memory():
     return None  # 分からなければ float32
 
 
+# デコーダが同じ語を出し続ける状態 (「まあまあまあ…」) に入ると、既定では
+# モデルの上限 512 トークンまで止まらない。音声の長さに見合う数で打ち切る。
+# 日本語は 1 文字あたり約 0.6〜0.8 トークン、早口でも 1 秒あたり約 15 文字なので、
+# 1 秒あたり 15 トークン (約 20 文字) とする。評価した会議音声では打ち切りは起きなかった。
+# 35 秒を超える音声はモデルが内部で区切り、区切りごとに上限が掛かる。
+SAMPLE_RATE = 16000
+TOKENS_PER_SECOND = 15
+TOKEN_MARGIN = 24
+MODEL_CHUNK_SECONDS = 35
+MODEL_MAX_TOKENS = 512
+
+
+def token_budget(samples):
+    seconds = min(samples / SAMPLE_RATE, MODEL_CHUNK_SECONDS)
+    return min(MODEL_MAX_TOKENS, math.ceil(seconds * TOKENS_PER_SECOND) + TOKEN_MARGIN)
+
+
 def choose_device(torch):
     if torch.backends.mps.is_available():
         return "mps"
@@ -88,12 +106,17 @@ class Recognizer:
         self.processor = AutoProcessor.from_pretrained(model_dir, local_files_only=True)
         self.model = AutoModelForSpeechSeq2Seq.from_pretrained(
             model_dir, local_files_only=True, dtype=dtype).to(self.device).eval()
+        # 長さの上限は要求ごとの max_new_tokens だけで決める。モデル既定の
+        # max_length (512) が残っていると、要求ごとに競合の警告が標準エラーに出て、
+        # エラー時に添える標準エラーの末尾が警告で埋まる。
+        self.model.generation_config.max_length = None
 
     def transcribe(self, pcm):
+        budget = token_budget(len(pcm))
         with self.torch.inference_mode():
             inputs = self.processor.apply_transcription_request(pcm, language=self.language)
             inputs = inputs.to(self.model.device, dtype=self.model.dtype)
-            outputs = self.model.generate(**inputs)
+            outputs = self.model.generate(**inputs, max_new_tokens=budget)
             text = self.processor.decode(
                 outputs, skip_special_tokens=True,
                 audio_chunk_index=inputs.get("audio_chunk_index"))[0]

@@ -38,6 +38,42 @@ func TestClean(t *testing.T) {
 	}
 }
 
+func TestCleanCollapsesRepetitionLoops(t *testing.T) {
+	cases := []struct{ in, want string }{
+		// 実際の議事録で出たループ (2026-12-18)。崩れながら続き、読点の連続で終わる。
+		{"その前にまた、" + strings.Repeat("これで、", 110) + "これ、これ、これで、これ、これ、これ、これ、これで、" +
+			strings.Repeat("これ、", 9) + "、これ、、、、、これ、これ、" + strings.Repeat("、", 300),
+			"その前にまた、これで、これで、これ、これ、これで、これ、これ、これ、これ、これで、これ、これ、これ、これ、これ、"},
+		{"っていう前置きをつければ、" + strings.Repeat("まあ", 496), "っていう前置きをつければ、まあまあ"},
+		{"休んでるんです" + strings.Repeat("ハ", 439), "休んでるんですハハ"},
+		{"結構あって、" + strings.Repeat("リングに入ります。", 55), "結構あって、リングに入ります。リングに入ります。"},
+		{"外れたらさ" + strings.Repeat("違う", 157) + "って", "外れたらさ違う違うって"},
+		// 本物の繰り返しは残す。
+		{"はいはいはい", "はいはいはい"},
+		{"違う違う違う、そうじゃなくて", "違う違う違う、そうじゃなくて"},
+		{"テーマ、テーマ、テーマ、テーマ、テーマ、テーマ、決めたのに。", "テーマ、テーマ、テーマ、テーマ、テーマ、テーマ、決めたのに。"},
+		{"ありがとうございました。ありがとうございました。ありがとうございました。失礼します。",
+			"ありがとうございました。ありがとうございました。ありがとうございました。失礼します。"},
+		{"No, no, no, no, no.", "No, no, no, no, no."},
+		{"えっと……それは", "えっと……それは"},
+		{"wait... ok", "wait... ok"},
+		// 読点の連続は 1 つに。
+		{"これで、、それで", "これで、それで"},
+	}
+	for _, c := range cases {
+		if got := Clean(c.in); got != c.want {
+			t.Errorf("Clean(%.40q…)\n got  %q\n want %q", c.in, got, c.want)
+		}
+	}
+}
+
+func TestLoopOnlyLineIsNoise(t *testing.T) {
+	// 行全体が 1 文字のループなら、縮めた後も雑音として捨てる。
+	if text := Clean(strings.Repeat("え", 482)); !IsNoise(text) {
+		t.Errorf("IsNoise(Clean(え×482)) = false (%q)", text)
+	}
+}
+
 func TestIsNoise(t *testing.T) {
 	noisy := []string{
 		"",
