@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.0.1](https://github.com/konono/sokki/compare/v1.0.0...v1.0.1) (2026-12-18)
+
+
+### Bug Fixes
+
+* stop ASR repetition loops from flooding the transcript ([#27](https://github.com/konono/sokki/issues/27)) ([ff715e5](https://github.com/konono/sokki/commit/ff715e51b8c67013cb7de5b77aef8bc298662600))
+
 ## [1.0.0](https://github.com/konono/sokki/compare/v0.3.0...v1.0.0) (2026-12-10)
 
 
