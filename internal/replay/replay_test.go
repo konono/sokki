@@ -1,6 +1,7 @@
 package replay
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -183,6 +184,26 @@ func TestInventoryFlagsBrokenState(t *testing.T) {
 	m := r.Meetings[0]
 	if !has(m.Issues, IssueInvalidState) || has(m.Issues, IssueNoState) || has(m.Issues, IssueStateMismatch) || m.StateVersion != 0 {
 		t.Fatalf("issues = %v state = %d", m.Issues, m.StateVersion)
+	}
+}
+
+// Files checked out with CRLF (Windows) must not look hand-edited.
+func TestBoardComparisonIgnoresCRLF(t *testing.T) {
+	dir := t.TempDir()
+	base := "2030-01-02_100000_Fictional release review"
+	for _, suffix := range []string{".md", ".history.md"} {
+		data, err := os.ReadFile(filepath.Join(fixtures, base+suffix))
+		if err != nil {
+			t.Fatal(err)
+		}
+		data = bytes.ReplaceAll(bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")), []byte("\n"), []byte("\r\n"))
+		if err := os.WriteFile(filepath.Join(dir, base+suffix), data, 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	edited, err := boardDiffersFromHistory(filepath.Join(dir, base+".md"), filepath.Join(dir, base+".history.md"))
+	if err != nil || edited {
+		t.Fatalf("edited = %v, err = %v", edited, err)
 	}
 }
 

@@ -237,6 +237,9 @@ func boardDiffersFromHistory(boardPath, historyPath string) (bool, error) {
 	if err != nil {
 		return false, err
 	}
+	// Windows で CRLF になっていても同じに比べる。
+	md = bytes.ReplaceAll(md, []byte("\r\n"), []byte("\n"))
+	hist = bytes.ReplaceAll(hist, []byte("\r\n"), []byte("\n"))
 	i := bytes.LastIndex(hist, []byte("\n<!-- 版 "))
 	if i < 0 {
 		return true, nil
