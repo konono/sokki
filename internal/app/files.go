@@ -398,7 +398,7 @@ func (r *fileRunner) transcribe(ctx context.Context, path, label, name string) (
 	if r.cfg.TranslateMode != "" {
 		translator, _, err = newTranslator(r.cfg, writer.Path(), func(translation.Unit) {}, func(err error) {
 			fail("翻訳の保存に失敗しました: %v", err)
-		})
+		}, nil) // ファイルの文字起こしには暫定行が無い
 		if err != nil {
 			_ = writer.CloseWith("# 失敗")
 			_ = srt.Close()

@@ -15,9 +15,15 @@ import (
 // translation.provider: omlx で base_url を指定していなければ、sokki setup --omlx で
 // 用意した oMLX を sokki が起動する (起動は翻訳ワーカーの背景準備の中で行い、録音を待たせない)。
 // 翻訳ワーカーの Close でサーバーも止まる。
-func newTranslator(cfg config.Config, path string, onUpdate func(translation.Unit), onStorageError func(error)) (*translation.Worker, string, error) {
+//
+// onInterim を渡し、translation.interim が使える設定なら暫定訳も有効にする
+// (分割画面かどうかは呼び出し側で確かめて、使えなければ nil を渡す)。
+func newTranslator(cfg config.Config, path string, onUpdate func(translation.Unit), onStorageError func(error), onInterim func(translation.InterimResult)) (*translation.Worker, string, error) {
 	provider, model, url := cfg.TranslationLLM()
 	o := translation.Options{Provider: provider, Model: model, URL: url, Strategy: cfg.TranslateStrategy}
+	if cfg.TranslateInterim && cfg.InterimTranslationProblem() == "" {
+		o.OnInterim = onInterim
+	}
 	if provider == config.ProviderOMLX && url == "" {
 		env, err := omlx.DefaultEnv()
 		if err == nil {

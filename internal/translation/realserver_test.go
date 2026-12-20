@@ -123,3 +123,81 @@ func TestRealOpenAICompatibleServer(t *testing.T) {
 		firsts[len(firsts)/2].Round(time.Millisecond), firsts[len(firsts)-1].Round(time.Millisecond),
 		finals[len(finals)/2].Round(time.Millisecond), finals[len(finals)-1].Round(time.Millisecond))
 }
+
+// TestRealInterimTranslation feeds a growing interim line (as the ASR does
+// once a second), then the confirmed line, against the same real server.
+// It reports how soon a provisional Japanese text appears and checks that the
+// confirmed line still gets its own final translation.
+func TestRealInterimTranslation(t *testing.T) {
+	url, model := os.Getenv("SOKKI_TRANSLATION_TEST_URL"), os.Getenv("SOKKI_TRANSLATION_TEST_MODEL")
+	opts := Options{Provider: "omlx", Model: model, URL: url, Strategy: StrategyLine}
+	if os.Getenv("SOKKI_TRANSLATION_TEST_MANAGED") == "1" {
+		env, err := omlx.DefaultEnv()
+		if err == nil {
+			err = env.Check()
+		}
+		if err != nil {
+			t.Skipf("sokki setup --omlx が必要: %v", err)
+		}
+		opts.Model = omlx.ModelID
+		opts.Launch = func(ctx context.Context) (string, func(), error) {
+			s, err := env.Start(ctx)
+			if err != nil {
+				return "", nil, err
+			}
+			return s.BaseURL, s.Close, nil
+		}
+	} else if url == "" || model == "" {
+		t.Skip("SOKKI_TRANSLATION_TEST_URL / SOKKI_TRANSLATION_TEST_MODEL (または SOKKI_TRANSLATION_TEST_MANAGED=1) が未設定")
+	}
+	var mu sync.Mutex
+	var got []InterimResult
+	var shownAt []time.Duration
+	var t0 time.Time
+	opts.OnInterim = func(r InterimResult) {
+		mu.Lock()
+		got = append(got, r)
+		shownAt = append(shownAt, time.Since(t0))
+		mu.Unlock()
+	}
+	done := make(chan Unit, 8)
+	w, err := NewWithOptions(opts, filepath.Join(t.TempDir(), "m.txt"), func(u Unit) {
+		if u.State == "final" || u.State == "failed" {
+			done <- u
+		}
+	}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer w.Close()
+	<-w.ReadyDone()
+	// A fictional speech growing once a second.
+	growing := []string{
+		"If the migration slips",
+		"If the migration slips past March, we will not",
+		"If the migration slips past March, we will not be able to cut the budget",
+	}
+	t0 = time.Now()
+	for _, text := range growing {
+		w.Interim(42, text)
+		time.Sleep(time.Second)
+	}
+	w.EndInterim()
+	w.Accept(0, "[00:00:05] If the migration slips past March, we will not be able to cut the budget by fifteen percent.")
+	var u Unit
+	select {
+	case u = <-done:
+	case <-time.After(30 * time.Second):
+		t.Fatal("no final translation")
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	for i, r := range got {
+		t.Logf("interim v%d at %v (from first interim line): %s", r.Version, shownAt[i].Round(time.Millisecond), r.Japanese)
+	}
+	t.Logf("final: %s", u.Japanese)
+	t.Logf("stats: %+v", w.InterimStats())
+	if len(got) == 0 || u.State != "final" || !strings.Contains(u.Japanese, "15") && !strings.Contains(u.Japanese, "十五") {
+		t.Fatalf("interim = %d, final = %+v", len(got), u)
+	}
+}

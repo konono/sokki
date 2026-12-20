@@ -38,6 +38,7 @@ var yamlBackedFlags = map[string]func(dst, src *Config){
 	},
 	"translation-base-url": func(dst, src *Config) { dst.TranslateBaseURL = src.TranslateBaseURL },
 	"translation-strategy": func(dst, src *Config) { dst.TranslateStrategy = src.TranslateStrategy },
+	"translation-interim":  func(dst, src *Config) { dst.TranslateInterim = src.TranslateInterim },
 }
 
 // Resolve は「明示した CLI フラグ > YAML > 既定値」の優先順位で設定を決める。

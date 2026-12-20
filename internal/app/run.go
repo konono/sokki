@@ -151,9 +151,21 @@ func Run(ctx context.Context, cfg config.Config, con *ui.Console) error {
 	var translator *translation.Worker
 	if cfg.TranslateMode != "" {
 		var label string
+		var onInterim func(translation.InterimResult)
+		if cfg.TranslateInterim {
+			switch problem := cfg.InterimTranslationProblem(); {
+			case problem != "":
+				v.Warn("暫定訳: 無効 (%s)。確定訳は続けます", problem)
+			case v.split == nil:
+				v.Warn("暫定訳: 無効 (分割画面のときだけ使えます)。確定訳は続けます")
+			default:
+				onInterim = v.InterimTranslation
+				v.Info("暫定訳: 有効 (実験的。仮訳は画面にだけ出し、保存しません)")
+			}
+		}
 		translator, label, err = newTranslator(cfg, writer.Path(), v.Translation, func(err error) {
 			v.Warn("翻訳sidecarの保存に失敗しました: %v (原文保存は継続)", err)
-		})
+		}, onInterim)
 		if err != nil {
 			v.Warn("翻訳の準備に失敗しました: %v (録音は継続)", err)
 			failure := err.Error()
@@ -516,6 +528,10 @@ func handleEventTranslated(ctx context.Context, client transcriber, writer *tran
 	rep *transcript.Replacer) {
 	if ev.Kind != vad.Interim {
 		defer clearInterim(con, lv)
+		// 発話が確定した: 仮訳の生成を止め、確定訳を優先する (遅れた仮訳は出さない)。
+		if translator != nil {
+			translator.EndInterim()
+		}
 	}
 
 	var text string
@@ -569,7 +585,10 @@ func handleEventTranslated(ctx context.Context, client transcriber, writer *tran
 		if lv != nil {
 			lv.setInterim(at, text)
 		}
-		con.Interim(fmt.Sprintf("[%s] %s", at, text))
+		con.InterimSegment(int64(ev.Start), fmt.Sprintf("[%s] %s", at, text))
+		if translator != nil {
+			translator.Interim(int64(ev.Start), text) // 暫定訳が無効なら何もしない
+		}
 		return
 	}
 
@@ -586,6 +605,8 @@ func handleEventTranslated(ctx context.Context, client transcriber, writer *tran
 		lv.addLine(at, body)
 	}
 	if translator != nil {
+		// 仮訳をこの行の翻訳枠へ引き継いでから Accept する (枠が一度空かないように)。
+		con.CarryInterim(int64(ev.Start), writer.Count()-1)
 		translator.Accept(writer.Count()-1, line)
 	} else {
 		con.Log(line)

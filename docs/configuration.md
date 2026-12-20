@@ -250,6 +250,7 @@ transcription:
 | `--translation-model` | provider が共通と同じなら共通のモデル | 翻訳だけに使うモデル。`omlx` で省略すると `sokki setup --omlx` のモデル。YAML は `translation.model` |
 | `--translation-base-url` | `ollama` は共通の Ollama URL、`omlx` は sokki が起動 | 翻訳 API の URL (数値loopbackのみ。`omlx` は `http://127.0.0.1:8000/v1` の形)。YAML は `translation.base_url` |
 | `--translation-strategy` | `pair` | `line` (確定行ごとにすぐ訳す) / `pair` (15 秒以内の 2 行目で訳し直す)。YAML は `translation.strategy` |
+| `--translation-interim` | `false` | 確定前の暫定行も仮に訳して表示する (実験的。`line`・ローカルの AI・分割画面のとき。仮訳は保存しない)。YAML は `translation.interim`。[詳細](usage.md#translation-interim) |
 | `--out` | `transcripts` | 保存先ディレクトリ |
 | `--interim` | `true` | 暫定結果を表示する |
 | `--silence` | `500ms` | この長さの無音で発話を確定 |

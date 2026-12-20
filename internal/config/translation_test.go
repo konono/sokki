@@ -20,6 +20,7 @@ func translationFlagSet(defaults Config) (*flag.FlagSet, *Config) {
 	fs.StringVar(&cfg.TranslateModel, "translation-model", "", "")
 	fs.StringVar(&cfg.TranslateBaseURL, "translation-base-url", "", "")
 	fs.StringVar(&cfg.TranslateStrategy, "translation-strategy", cfg.TranslateStrategy, "")
+	fs.BoolVar(&cfg.TranslateInterim, "translation-interim", cfg.TranslateInterim, "")
 	return fs, &cfg
 }
 
@@ -135,7 +136,8 @@ func TestTranslationYAMLValidation(t *testing.T) {
 		"translation:\n  provider: \"\"\n",
 		"translation:\n  base_url: \"\"\n",
 		"translation:\n  provider:\n",
-		"translation:\n  interim: true\n", // added only together with interim subtitles
+		"translation:\n  interim: maybe\n",
+		"translation:\n  interim:\n",
 	} {
 		if _, err := Load(writeConfig(t, body), true); err == nil {
 			t.Errorf("%q: want error", body)
@@ -148,6 +150,63 @@ func TestTranslationYAMLValidation(t *testing.T) {
 	f.Apply(&cfg)
 	if _, m, _ := cfg.TranslationLLM(); m != "" {
 		t.Fatalf("model = %q, want explicit empty", m)
+	}
+}
+
+func TestTranslationInterimResolution(t *testing.T) {
+	const yaml = "translation:\n  interim: true\nprofile:\n  quiet:\n    translation:\n      interim: false\n"
+	cases := []struct {
+		name    string
+		args    []string
+		yaml    string
+		profile string
+		want    bool
+	}{
+		{"default off", nil, "", "", false},
+		{"yaml on", nil, yaml, "", true},
+		{"profile off over root", nil, yaml, "quiet", false},
+		{"cli on over profile", []string{"--translation-interim"}, yaml, "quiet", true},
+		{"explicit cli false over yaml", []string{"--translation-interim=false"}, yaml, "", false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := resolveTranslation(t, tc.args, tc.yaml, tc.profile).TranslateInterim; got != tc.want {
+				t.Fatalf("interim = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestInterimTranslationProblem(t *testing.T) {
+	ok := func() Config {
+		c := Default()
+		c.Language, c.TranslateMode, c.TranslateInterim = "en", "en-ja", true
+		c.TranslateProvider, c.TranslateStrategy = ProviderOMLX, TranslateStrategyLine
+		return c
+	}
+	cases := []struct {
+		name string
+		mod  func(*Config)
+		want string // "" = usable
+	}{
+		{"omlx line", func(c *Config) {}, ""},
+		{"ollama line", func(c *Config) { c.TranslateProvider = ProviderOllama }, ""},
+		{"not requested", func(c *Config) { c.TranslateInterim, c.TranslateStrategy = false, TranslateStrategyPair }, ""},
+		{"translation off", func(c *Config) { c.TranslateMode = "" }, ""},
+		{"pair", func(c *Config) { c.TranslateStrategy = TranslateStrategyPair }, "line"},
+		{"claude", func(c *Config) { c.TranslateProvider = ProviderClaude }, "ローカル"},
+		{"common claude", func(c *Config) { c.TranslateProvider, c.SummaryProvider = "", ProviderClaude }, "ローカル"},
+		{"interim display off", func(c *Config) { c.ShowInterim = false }, "--interim"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := ok()
+			tc.mod(&c)
+			got := c.InterimTranslationProblem()
+			if tc.want == "" && got != "" || tc.want != "" && !strings.Contains(got, tc.want) {
+				t.Fatalf("problem = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
 

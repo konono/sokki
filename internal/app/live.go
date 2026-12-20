@@ -387,8 +387,16 @@ type view struct {
 	// autoSummary は自動要約が有効か (表示の文言に使う)。
 	autoSummary      bool
 	translationShown map[int]uint64
-	display          *asyncTranslationView
-	plain            *ui.Console
+	// 暫定行と、その仮訳 (translation.interim)。仮訳は画面にだけ出す。
+	interimLine   string
+	interimSeg    int64
+	interimHasSeg bool
+	interimJA     string
+	interimJAVer  int
+	// carried は確定した行 (原文の行番号) へ引き継いだ仮訳。確定訳が完成するまで表示する。
+	carried map[int]string
+	display *asyncTranslationView
+	plain   *ui.Console
 }
 
 // Translation renders one stable TTY slot; non-TTY output is explicitly revisioned.
@@ -418,7 +426,12 @@ func (v *view) translationNow(u translation.Unit) {
 		}
 		b.WriteByte('\n')
 	}
-	if u.Japanese != "" {
+	carried, hasCarried := v.carriedFor(u)
+	if hasCarried {
+		// 確定訳が完成するまでは引き継いだ仮訳を出し、完成したら一度に置き換える
+		// (途中の文字や「翻訳中」で一度空白にしない)。
+		fmt.Fprintf(&b, "JA（仮）: %s", safeTranslationDisplay(carried))
+	} else if u.Japanese != "" {
 		fmt.Fprintf(&b, "JA: %s", safeTranslationDisplay(u.Japanese))
 	} else if u.Error != "" {
 		fmt.Fprintf(&b, "JA: （未訳: %s）", safeTranslationDisplay(u.Error))
@@ -433,6 +446,87 @@ func (v *view) translationNow(u translation.Unit) {
 	} else {
 		v.outputConsole().Final(b.String())
 	}
+}
+
+// carriedFor は、確定訳がまだ完成していない単位に引き継いだ仮訳を返す。
+// 完成・失敗・未訳になったら引き継ぎを捨てる。
+func (v *view) carriedFor(u translation.Unit) (string, bool) {
+	if len(v.carried) == 0 || len(u.SourceIndices) == 0 {
+		return "", false
+	}
+	idx := u.SourceIndices[0]
+	text, ok := v.carried[idx]
+	if !ok {
+		return "", false
+	}
+	switch u.State {
+	case "queued", "generating", "provisional":
+		return text, true
+	}
+	delete(v.carried, idx)
+	return "", false
+}
+
+// InterimSegment は発話区間 seg の暫定行を出す。区間が変わったら前の仮訳は消す。
+func (v *view) InterimSegment(seg int64, line string) {
+	if v.display != nil {
+		v.display.enqueue(func() { v.interimSegmentNow(seg, line) })
+		return
+	}
+	v.interimSegmentNow(seg, line)
+}
+
+func (v *view) interimSegmentNow(seg int64, line string) {
+	if !v.interimHasSeg || v.interimSeg != seg {
+		v.interimJA, v.interimJAVer = "", 0
+	}
+	v.interimSeg, v.interimHasSeg, v.interimLine = seg, true, line
+	v.interimNow(v.interimDisplay())
+}
+
+// InterimTranslation は暫定行の仮訳を出す (分割画面のみ)。表示の直前に区間と版を確かめ、
+// 別の区間・古い版は捨てる。新しい仮訳が届くまで前の仮訳を出し続ける。
+func (v *view) InterimTranslation(r translation.InterimResult) {
+	if v.display != nil {
+		v.display.enqueue(func() { v.interimTranslationNow(r) })
+		return
+	}
+	v.interimTranslationNow(r)
+}
+
+func (v *view) interimTranslationNow(r translation.InterimResult) {
+	if v.split == nil || !v.interimHasSeg || r.Segment != v.interimSeg || r.Version <= v.interimJAVer {
+		return
+	}
+	v.interimJA, v.interimJAVer = r.Japanese, r.Version
+	v.interimNow(v.interimDisplay())
+}
+
+func (v *view) interimDisplay() string {
+	if v.interimJA == "" {
+		return v.interimLine
+	}
+	return v.interimLine + "\nJA（仮）: " + safeTranslationDisplay(v.interimJA)
+}
+
+// CarryInterim は、区間 seg が原文の sourceIndex 行目として確定したとき、出ていた仮訳を
+// その行の翻訳枠へ引き継ぐ。確定訳の Accept より前に呼ぶ (枠が「翻訳中」で一度空かないように)。
+func (v *view) CarryInterim(seg int64, sourceIndex int) {
+	if v.display != nil {
+		v.display.enqueue(func() { v.carryInterimNow(seg, sourceIndex) })
+		return
+	}
+	v.carryInterimNow(seg, sourceIndex)
+}
+
+func (v *view) carryInterimNow(seg int64, sourceIndex int) {
+	if v.split != nil && v.interimHasSeg && v.interimSeg == seg && v.interimJA != "" {
+		if v.carried == nil {
+			v.carried = make(map[int]string)
+		}
+		v.carried[sourceIndex] = v.interimJA
+	}
+	v.interimJA, v.interimJAVer = "", 0
 }
 
 func safeTranslationDisplay(s string) string {
@@ -485,6 +579,8 @@ func (v *view) ClearInterim() {
 	v.clearinterimNow()
 }
 func (v *view) clearinterimNow() {
+	// 引き継いでいない仮訳は、暫定行と一緒に捨てる (遅れて届いても復活させない)。
+	v.interimLine, v.interimJA, v.interimJAVer, v.interimHasSeg = "", "", 0, false
 	if v.split != nil {
 		v.split.ClearInterim()
 		return

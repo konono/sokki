@@ -103,6 +103,8 @@ type TranslationSection struct {
 	BaseURL *strValue `yaml:"base_url"`
 	// 確定原文のまとめ方: pair / line。
 	Strategy *strValue `yaml:"strategy"`
+	// 確定前の暫定行も仮に訳して表示するか (実験的機能。既定: false)。
+	Interim *boolValue `yaml:"interim"`
 }
 
 // LLMSection selects a single provider and model for enabled AI features.
@@ -432,6 +434,9 @@ func (f *File) Apply(cfg *Config) {
 		}
 		setString(tr.BaseURL, &cfg.TranslateBaseURL)
 		setString(tr.Strategy, &cfg.TranslateStrategy)
+		if v, ok := tr.Interim.get(); ok {
+			cfg.TranslateInterim = v
+		}
 	}
 	// Canonical llm fields override only their corresponding legacy aliases.
 	// An explicit empty model resets summary.model for Claude.
@@ -493,7 +498,7 @@ var nonNullKeys = map[string][]string{
 	"capture": {"device", "type"},
 	"transcription": {"language", "backend", "final_strategy", "qwen_python", "qwen_model", "replacements", "dictionaries", "builtin_dictionary",
 		"cohere_python", "cohere_model"},
-	"translation": {"mode", "provider", "model", "base_url", "strategy"},
+	"translation": {"mode", "provider", "model", "base_url", "strategy", "interim"},
 	"output":      {"directory"},
 	"summary": {"enabled", "provider", "ollama_url", "min_new_lines",
 		"min_interval", "max_interval", "max_chars"},
