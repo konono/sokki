@@ -51,7 +51,7 @@ func TestCheck(t *testing.T) {
 }
 
 func TestLayoutStaysInsideDir(t *testing.T) {
-	e := Env{Dir: "/x/sokki/omlx"}
+	e := Env{Dir: filepath.Join(t.TempDir(), "sokki", "omlx")}
 	for _, p := range []string{e.Bin(), e.Models(), e.Model(), e.Home(), e.Python()} {
 		if !strings.HasPrefix(p, e.Dir+string(filepath.Separator)) {
 			t.Errorf("%s is outside %s (oMLX must not use ~/.omlx)", p, e.Dir)
