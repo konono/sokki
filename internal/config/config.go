@@ -118,6 +118,8 @@ type Config struct {
 	SummaryCommand  []string
 	SummaryModel    string
 	OllamaURL       string
+	// SummaryBaseURL は共通設定 (llm.base_url) の OpenAI 互換サーバーの URL。omlx 用。
+	SummaryBaseURL  string
 	SummaryMinLines int
 	SummaryMinWait  time.Duration
 	SummaryMaxWait  time.Duration

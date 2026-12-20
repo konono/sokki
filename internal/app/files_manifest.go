@@ -300,8 +300,11 @@ func summaryFingerprint(cfg config.Config) string {
 		Command              []string
 		MaxChars             int
 	}{Provider: cfg.SummaryProvider, Model: cfg.SummaryModel, Command: cfg.SummaryCommand, MaxChars: cfg.SummaryMaxChars}
-	if cfg.SummaryProvider == "ollama" {
+	switch cfg.SummaryProvider {
+	case config.ProviderOllama:
 		v.URL = cfg.OllamaURL
+	case config.ProviderOMLX:
+		v.URL = cfg.SummaryBaseURL
 	}
 	return hashJSON(v)
 }

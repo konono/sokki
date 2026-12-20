@@ -31,6 +31,7 @@ var yamlBackedFlags = map[string]func(dst, src *Config){
 	"llm-provider":         func(dst, src *Config) { dst.SummaryProvider = src.SummaryProvider },
 	"llm-model":            func(dst, src *Config) { dst.SummaryModel = src.SummaryModel },
 	"llm-ollama-url":       func(dst, src *Config) { dst.OllamaURL = src.OllamaURL },
+	"llm-base-url":         func(dst, src *Config) { dst.SummaryBaseURL = src.SummaryBaseURL },
 	"translation-provider": func(dst, src *Config) { dst.TranslateProvider = src.TranslateProvider },
 	"translation-model": func(dst, src *Config) {
 		dst.TranslateModel, dst.TranslateModelSet = src.TranslateModel, true
@@ -66,6 +67,7 @@ func resolve(base, parsed Config, fs *flag.FlagSet, file, selected *File) Config
 	// 3. 明示された CLI フラグで上書きする。
 	explicit := explicitFlags(fs)
 	translateBefore := out.effectiveTranslateProvider()
+	summaryBefore := out.SummaryProvider
 	for name, apply := range yamlBackedFlags {
 		if explicit[name] {
 			apply(&out, &parsed)
@@ -73,6 +75,7 @@ func resolve(base, parsed Config, fs *flag.FlagSet, file, selected *File) Config
 	}
 	// CLI も 1 つの層として扱う: 翻訳の provider が変わったのに --translation-model /
 	// --translation-base-url が無ければ、設定ファイルのモデル・URL は引き継がない。
+	out.dropInheritedLLMBaseURL(summaryBefore, explicit["llm-base-url"])
 	out.dropInheritedTranslationLLM(translateBefore, explicit["translation-model"], explicit["translation-base-url"])
 
 	// 内蔵辞書を加える (設定ファイルに書いた置換が優先)。

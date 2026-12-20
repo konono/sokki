@@ -242,9 +242,10 @@ transcription:
 | `--cohere-model` | `sokki setup` の環境 | ローカル Cohere Transcribe 2 モデルディレクトリの絶対パス |
 | `--lang`, `-l` | `ja` | 認識する言語（`ja` / `en` / `auto`）|
 | `--translate` | 無効 | ライブ翻訳を明示選択 (`en-ja` のみ) |
-| `--llm-provider` | `claude` | 要約と翻訳で共有する AI (`claude` / `ollama`) |
-| `--llm-model` | 空 | 共通モデル。Ollama では必須 |
+| `--llm-provider` | `claude` | 要約と翻訳で共有する AI (`claude` / `ollama` / `omlx`) |
+| `--llm-model` | 空 | 共通モデル。Ollama・oMLX では必須 |
 | `--llm-ollama-url` | `http://127.0.0.1:11434` | 共通の既存 Ollama server (数値loopbackのみ) |
+| `--llm-base-url` | 空 | 共通の起動済み oMLX (`omlx` 用。`http://127.0.0.1:8000/v1` の形、数値loopbackのみ)。YAML は `llm.base_url` |
 | `--translation-provider` | 共通の `--llm-provider` | 翻訳だけに使う AI (`claude` / `ollama` / `omlx`)。YAML は `translation.provider` |
 | `--translation-model` | provider が共通と同じなら共通のモデル | 翻訳だけに使うモデル。`omlx` で省略すると `sokki setup --omlx` のモデル。YAML は `translation.model` |
 | `--translation-base-url` | `ollama` は共通の Ollama URL、`omlx` は sokki が起動 | 翻訳 API の URL (数値loopbackのみ。`omlx` は `http://127.0.0.1:8000/v1` の形)。YAML は `translation.base_url` |

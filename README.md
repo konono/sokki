@@ -128,6 +128,7 @@ sokki --help                 # よく使うオプション (すべては sokki h
 | 文字起こしだけ使う | 指定不要（既定） | LLM用ツール不要 | 上の音声認識をどれか準備 |
 | Claudeで会議ボード・議事録を自動更新 | `--auto-summary`（AI は `--llm-provider claude` が既定） | Claude Code CLI、利用可能な認証・契約、ネット接続 | [Claude](docs/ai.md#setup-claude) |
 | ローカルLLMで自動要約を試す | `--auto-summary --llm-provider ollama --llm-model MODEL` | 起動済みOllama、取得済みローカルLLM | [Ollama](docs/ai.md#setup-ollama) |
+| oMLXで自動要約を試す（Apple Silicon、評価前） | `--auto-summary --llm-provider omlx --llm-model MODEL_ID --llm-base-url http://127.0.0.1:8000/v1` | 起動済みoMLX、要約用モデル | [oMLX](docs/ai.md#setup-omlx) |
 | 英語会議を日本語にライブ翻訳 | `--profile en`（= `--lang en --translate en-ja`） | 共通設定で選ぶClaudeまたはOllama（音声認識は既定の Cohere。whisper も可） | [翻訳](docs/usage.md#setup-translation) |
 | 翻訳だけローカル LLM で速く訳す（Apple Silicon） | `--profile en --translation-provider omlx --translation-strategy line` | `sokki setup --omlx`（oMLX と翻訳モデル、約 5 GB） | [oMLX で翻訳](docs/usage.md#translation-omlx) |
 | 録画・録音済みのファイルを文字起こし | `sokki transcribe FILE\|DIR...` | ffmpeg（`sokki setup` が用意）。要約は `--summary` 指定時だけ | [ファイル](docs/usage.md#transcribe-files) |

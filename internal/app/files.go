@@ -76,6 +76,9 @@ func TranscribeFiles(ctx context.Context, cfg config.Config, opts FileOptions, c
 	if err := cfg.ValidateRecognition(); err != nil {
 		return FileReport{}, err
 	}
+	if err := cfg.ValidateLLM(); err != nil {
+		return FileReport{}, err
+	}
 	if err := cfg.ValidateTranslation(); err != nil {
 		return FileReport{}, err
 	}

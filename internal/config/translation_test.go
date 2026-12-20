@@ -14,6 +14,7 @@ func translationFlagSet(defaults Config) (*flag.FlagSet, *Config) {
 	fs.StringVar(&cfg.SummaryProvider, "llm-provider", cfg.SummaryProvider, "")
 	fs.StringVar(&cfg.SummaryModel, "llm-model", "", "")
 	fs.StringVar(&cfg.OllamaURL, "llm-ollama-url", cfg.OllamaURL, "")
+	fs.StringVar(&cfg.SummaryBaseURL, "llm-base-url", "", "")
 	fs.StringVar(&cfg.TranslateMode, "translate", "", "")
 	fs.StringVar(&cfg.TranslateProvider, "translation-provider", "", "")
 	fs.StringVar(&cfg.TranslateModel, "translation-model", "", "")
