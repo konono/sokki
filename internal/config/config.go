@@ -125,6 +125,16 @@ type Config struct {
 
 	// Optional English-to-Japanese live translation. Empty means disabled.
 	TranslateMode string
+	// 翻訳だけに使う AI (translation.provider)。空なら要約と共通の SummaryProvider を使う。
+	TranslateProvider string
+	// 翻訳だけに使うモデル (translation.model)。TranslateModelSet が false なら未指定。
+	// 明示した "" は「provider の既定モデル」を意味する (Claude 向け)。
+	TranslateModel    string
+	TranslateModelSet bool
+	// 翻訳 API の URL (translation.base_url)。空なら provider ごとの既定。
+	TranslateBaseURL string
+	// 確定原文のまとめ方 (translation.strategy): pair (既定、2 行まで同じ単位で訳し直す) / line (1 行ずつ訳す)。
+	TranslateStrategy string
 
 	// 診断
 	Verbose bool
@@ -169,11 +179,13 @@ func Default() Config {
 		AutoSummary:     DefaultAutoSummary,
 		SummaryProvider: "claude",
 		OllamaURL:       "http://127.0.0.1:11434",
-		SummaryMinLines: 8,
-		SummaryMinWait:  90 * time.Second,
-		SummaryMaxWait:  180 * time.Second,
-		SummaryMaxChars: 2000,
-		ServerBin:       "whisper-server",
+		// 2 行方式は従来どおりの既定。line は translation.strategy で明示して選ぶ。
+		TranslateStrategy: TranslateStrategyPair,
+		SummaryMinLines:   8,
+		SummaryMinWait:    90 * time.Second,
+		SummaryMaxWait:    180 * time.Second,
+		SummaryMaxChars:   2000,
+		ServerBin:         "whisper-server",
 		// 既定の音声認識は Cohere Transcribe 2 (sokki setup で用意する)。
 		// 確定処理は Cohere に合った whole (DefaultFinalStrategy)。
 		Backend:       BackendCohere,

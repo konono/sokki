@@ -1,0 +1,6 @@
+# Python 3.12, Apple Silicon. oMLX has no PyPI release, so it is pinned to the
+# v0.8.7 tag commit as a source archive. Its own dependencies (mlx==0.32.5 and
+# mlx-lm / mlx-embeddings at fixed Git commits) are pinned by oMLX itself.
+# The optional custom Metal kernels are not built (they need full Xcode).
+omlx @ https://github.com/jundot/omlx/archive/70b48f6a02321430db2276d0fd7d0454724db2a0.zip
+huggingface-hub>=1.19.0

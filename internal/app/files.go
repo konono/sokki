@@ -393,7 +393,7 @@ func (r *fileRunner) transcribe(ctx context.Context, path, label, name string) (
 
 	var translator *translation.Worker
 	if r.cfg.TranslateMode != "" {
-		translator, err = translation.NewWithProvider(r.cfg.SummaryProvider, r.cfg.SummaryModel, r.cfg.OllamaURL, writer.Path(), func(translation.Unit) {}, func(err error) {
+		translator, _, err = newTranslator(r.cfg, writer.Path(), func(translation.Unit) {}, func(err error) {
 			fail("翻訳の保存に失敗しました: %v", err)
 		})
 		if err != nil {

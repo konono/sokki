@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/konono/sokki/internal/config"
+	"github.com/konono/sokki/internal/omlx"
 )
 
 // manifestName は保存先に置く、処理済みファイルの記録。
@@ -251,6 +252,8 @@ func recognitionFingerprint(cfg config.Config, modelPath string) string {
 		VADVoicedOnset                                              bool
 		Translate, TranslateProvider, TranslateModel                string
 		TranslateURL                                                string
+		// 既定の pair では空 (追加前に処理したファイルの指紋を変えない)。
+		TranslateStrategy string `json:",omitempty"`
 	}{
 		Backend: cfg.Backend, Model: modelPath, ModelStamp: pathStamp(modelPath), Language: cfg.Language,
 		FinalStrategy: cfg.FinalStrategy, Prompt: cfg.InitialPrompt, Replacements: cfg.Replacements, Terms: cfg.Terms, Keep: cfg.Keep,
@@ -272,9 +275,19 @@ func recognitionFingerprint(cfg config.Config, modelPath string) string {
 		v.Runtime = cfg.CoherePython + " " + pathStamp(cfg.CoherePython)
 	}
 	if cfg.TranslateMode != "" {
-		v.Translate, v.TranslateProvider, v.TranslateModel = cfg.TranslateMode, cfg.SummaryProvider, cfg.SummaryModel
-		if cfg.SummaryProvider == "ollama" {
-			v.TranslateURL = cfg.OllamaURL
+		provider, model, url := cfg.TranslationLLM()
+		v.Translate, v.TranslateProvider, v.TranslateModel = cfg.TranslateMode, provider, model
+		if provider == config.ProviderOllama {
+			v.TranslateURL = url
+		}
+		if provider == config.ProviderOMLX {
+			v.TranslateURL = url // 空なら sokki が起動する oMLX (モデルは固定版)
+			if model == "" {
+				v.TranslateModel = omlx.ModelID + "@" + omlx.ModelRevision
+			}
+		}
+		if cfg.TranslateStrategy != config.TranslateStrategyPair {
+			v.TranslateStrategy = cfg.TranslateStrategy
 		}
 	}
 	return hashJSON(v)

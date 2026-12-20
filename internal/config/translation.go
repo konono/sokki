@@ -5,6 +5,78 @@ import (
 	"strings"
 )
 
+// 翻訳の provider。
+const (
+	ProviderClaude = "claude"
+	ProviderOllama = "ollama"
+	// ProviderOMLX は OpenAI 互換の /v1/chat/completions を話すローカルサーバー (oMLX など)。
+	ProviderOMLX = "omlx"
+)
+
+// 確定原文のまとめ方。
+const (
+	// TranslateStrategyPair は 1 行目をすぐ訳し、15 秒以内の 2 行目で同じ単位を 2 行まとめて訳し直す (従来の方式)。
+	TranslateStrategyPair = "pair"
+	// TranslateStrategyLine は確定行ごとに 1 つの訳を作る。直前の行は文脈としてだけ渡す。
+	TranslateStrategyLine = "line"
+)
+
+// DefaultOMLXBaseURL は oMLX の既定の待ち受け (OpenAI 互換 API の base URL)。
+const DefaultOMLXBaseURL = "http://127.0.0.1:8000/v1"
+
+func validTranslateProvider(p string) bool {
+	return p == ProviderClaude || p == ProviderOllama || p == ProviderOMLX
+}
+
+func validTranslateStrategy(s string) bool {
+	return s == TranslateStrategyPair || s == TranslateStrategyLine
+}
+
+// dropInheritedTranslationLLM は 1 つの層 (設定ファイルの root・profile・CLI) を重ねた後に呼ぶ。
+// その層で翻訳に使う provider が変わった (translation.provider でも、それに従う共通の
+// llm.provider / summary.provider でも) のに、同じ層で translation.model / base_url を
+// 指定していなければ、下の層のモデル・URL は別の provider 向けなので引き継がない。
+func (c *Config) dropInheritedTranslationLLM(before string, modelInLayer, urlInLayer bool) {
+	if c.effectiveTranslateProvider() == before {
+		return
+	}
+	if !modelInLayer {
+		c.TranslateModel, c.TranslateModelSet = "", false
+	}
+	if !urlInLayer {
+		c.TranslateBaseURL = ""
+	}
+}
+
+func (c Config) effectiveTranslateProvider() string {
+	if c.TranslateProvider != "" {
+		return c.TranslateProvider
+	}
+	return c.SummaryProvider
+}
+
+// TranslationLLM は翻訳に使う provider・モデル・URL を返す。
+//
+// translation.provider を指定していなければ要約と共通の llm 設定を使う。
+// 共通設定と違う provider を指定した場合、共通設定のモデルは引き継がない
+// (Claude のモデル名を Ollama に渡すような取り違えを防ぐ)。
+// URL は translation.base_url が優先。無ければ ollama は共通の Ollama URL、
+// omlx は空 (sokki が管理する oMLX を起動する) を返す。
+func (c Config) TranslationLLM() (provider, model, url string) {
+	provider = c.effectiveTranslateProvider()
+	switch {
+	case c.TranslateModelSet:
+		model = c.TranslateModel
+	case provider == c.SummaryProvider:
+		model = c.SummaryModel
+	}
+	url = c.TranslateBaseURL
+	if url == "" && provider == ProviderOllama {
+		url = c.OllamaURL
+	}
+	return provider, model, url
+}
+
 // ValidateTranslation rejects unsupported source paths before capture starts.
 func (c Config) ValidateTranslation() error {
 	if c.TranslateMode == "" {
@@ -16,14 +88,29 @@ func (c Config) ValidateTranslation() error {
 	if c.Backend != BackendCohere && c.Backend != BackendWhisper || c.Language != "en" {
 		return fmt.Errorf("en-ja 翻訳は英語 (--lang en) の確定原文が必要です (backend は cohere か whisper)")
 	}
-	if c.SummaryProvider == "ollama" && strings.TrimSpace(c.SummaryModel) == "" {
-		return fmt.Errorf("Ollama には --llm-model が必要です")
+	if !validTranslateStrategy(c.TranslateStrategy) {
+		return fmt.Errorf("翻訳の strategy %q は未対応です (pair / line)", c.TranslateStrategy)
 	}
-	if c.SummaryProvider != "ollama" && c.SummaryProvider != "claude" {
-		return fmt.Errorf("翻訳には claude / ollama の共通 LLM provider が必要です")
+	provider, model, url := c.TranslationLLM()
+	if !validTranslateProvider(provider) {
+		if c.TranslateProvider == "" {
+			return fmt.Errorf("翻訳には claude / ollama / omlx の LLM provider が必要です (translation.provider で翻訳だけ指定できます)")
+		}
+		return fmt.Errorf("翻訳 provider %q は未対応です (claude / ollama / omlx)", provider)
 	}
-	if len(c.SummaryCommand) != 0 {
-		return fmt.Errorf("翻訳有効時は summary.command を併用できません")
+	if provider == ProviderOllama && strings.TrimSpace(model) == "" {
+		return fmt.Errorf("Ollama の翻訳にはモデルが必要です (translation.model か --translation-model で指定)")
+	}
+	if provider == ProviderOMLX && strings.TrimSpace(model) == "" && url != "" {
+		return fmt.Errorf("起動済みの oMLX (translation.base_url) を使う場合はモデル ID が必要です (translation.model か --translation-model で指定。/v1/models の id)")
+	}
+	if provider == ProviderClaude && url != "" {
+		return fmt.Errorf("translation.base_url は claude では使えません (ollama / omlx のみ)")
+	}
+	// 共通設定を翻訳にも使う場合だけ、要約専用の summary.command とは併用できない
+	// (翻訳がどの AI を使うか曖昧になるため)。translation.provider を指定すれば併用できる。
+	if c.TranslateProvider == "" && len(c.SummaryCommand) != 0 {
+		return fmt.Errorf("翻訳有効時は summary.command を併用できません (translation.provider で翻訳の AI を指定すれば併用できます)")
 	}
 	return nil
 }

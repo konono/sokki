@@ -95,6 +95,14 @@ type SummarySection struct {
 // TranslationSection configures optional live English-to-Japanese translation.
 type TranslationSection struct {
 	Mode *strValue `yaml:"mode"`
+	// 翻訳だけに使う AI。省略時は llm の共通設定を使う。
+	Provider *strValue `yaml:"provider"`
+	// 翻訳だけに使うモデル。provider を変えた層で省略すると、下の層のモデルは引き継がない。
+	Model *strValue `yaml:"model"`
+	// 翻訳 API の URL (ollama: http://127.0.0.1:11434、omlx: http://127.0.0.1:8000/v1)。
+	BaseURL *strValue `yaml:"base_url"`
+	// 確定原文のまとめ方: pair / line。
+	Strategy *strValue `yaml:"strategy"`
 }
 
 // LLMSection selects a single provider and model for enabled AI features.
@@ -276,6 +284,22 @@ func (f *File) validate(path string) error {
 		}
 	}
 	// translation.mode: "" explicitly disables an inherited translation.
+	if tr := f.Translation; tr != nil {
+		for _, entry := range []struct {
+			key string
+			v   *strValue
+		}{{"translation.provider", tr.Provider}, {"translation.base_url", tr.BaseURL}, {"translation.strategy", tr.Strategy}} {
+			if err := requireNonBlank(path, entry.key, entry.v); err != nil {
+				return err
+			}
+		}
+		if raw, ok := tr.Provider.get(); ok && !validTranslateProvider(strings.TrimSpace(raw)) {
+			return fmt.Errorf("translation.provider の値が不正です: %q (%s)\n対処: claude / ollama / omlx のいずれかを指定してください", raw, path)
+		}
+		if raw, ok := tr.Strategy.get(); ok && !validTranslateStrategy(strings.TrimSpace(raw)) {
+			return fmt.Errorf("translation.strategy の値が不正です: %q (%s)\n対処: pair / line のいずれかを指定してください", raw, path)
+		}
+	}
 	if llm := f.LLM; llm != nil {
 		if err := requireNonBlank(path, "llm.provider", llm.Provider); err != nil {
 			return err
@@ -336,6 +360,8 @@ func (f *File) Apply(cfg *Config) {
 	if f == nil {
 		return
 	}
+	// この層を重ねる前に翻訳が使っていた provider (層の最後に変化を判定する)。
+	translateBefore := cfg.effectiveTranslateProvider()
 	if c := f.Capture; c != nil {
 		setString(c.Device, &cfg.Device)
 	}
@@ -394,6 +420,12 @@ func (f *File) Apply(cfg *Config) {
 	}
 	if tr := f.Translation; tr != nil {
 		setString(tr.Mode, &cfg.TranslateMode)
+		setString(tr.Provider, &cfg.TranslateProvider)
+		if v, ok := tr.Model.get(); ok {
+			cfg.TranslateModel, cfg.TranslateModelSet = strings.TrimSpace(v), true
+		}
+		setString(tr.BaseURL, &cfg.TranslateBaseURL)
+		setString(tr.Strategy, &cfg.TranslateStrategy)
 	}
 	// Canonical llm fields override only their corresponding legacy aliases.
 	// An explicit empty model resets summary.model for Claude.
@@ -402,6 +434,8 @@ func (f *File) Apply(cfg *Config) {
 		setString(llm.Model, &cfg.SummaryModel)
 		setString(llm.OllamaURL, &cfg.OllamaURL)
 	}
+	tr := f.Translation
+	cfg.dropInheritedTranslationLLM(translateBefore, tr != nil && tr.Model != nil, tr != nil && tr.BaseURL != nil)
 }
 
 // setDuration は時間の文字列を反映する (検証は validate 済み)。
@@ -451,7 +485,7 @@ var nonNullKeys = map[string][]string{
 	"capture": {"device", "type"},
 	"transcription": {"language", "backend", "final_strategy", "qwen_python", "qwen_model", "replacements", "dictionaries", "builtin_dictionary",
 		"cohere_python", "cohere_model"},
-	"translation": {"mode", "model", "ollama_url"},
+	"translation": {"mode", "provider", "model", "base_url", "strategy"},
 	"output":      {"directory"},
 	"summary": {"enabled", "provider", "ollama_url", "min_new_lines",
 		"min_interval", "max_interval", "max_chars"},

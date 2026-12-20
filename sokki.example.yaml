@@ -134,7 +134,7 @@ summary:
 # 英語会議の原文を保持しつつ、日本語訳を別ファイルとログに表示する場合だけ有効化。
 # translation:
 #   mode: en-ja
-# 共通LLMを選ぶ場合は以下を設定する (要約も同じprovider/model)。
+# 共通LLMを選ぶ場合は以下を設定する (translation.provider を書かなければ要約も同じprovider/model)。
 # llm:
 #   provider: ollama
 #   model: gemma4:e4b
@@ -142,6 +142,17 @@ summary:
 # 併せて transcription.language: en を指定する (backend は cohere か whisper)。
 # 組み込みの profile en (sokki --profile en) は、この組み合わせを Cohere で使う。
 # 既存 Ollama daemon/model は利用者が別途用意する。自動取得しない。
+#
+# 翻訳だけローカル LLM にする場合 (要約は llm の共通設定のまま):
+# translation:
+#   mode: en-ja
+#   provider: omlx        # claude / ollama / omlx。省略時は llm.provider
+#   strategy: line        # line: 確定行ごとにすぐ訳す / pair (既定): 2 行まで訳し直す
+#   # base_url を省略すると、sokki setup --omlx で用意した oMLX を sokki が起動して使う。
+#   # 自分で常駐させた oMLX を使う場合は base_url と model (/v1/models の id) を書く。
+#   # base_url: http://127.0.0.1:8000/v1
+#   # model: gemma-4-e2b-it-4bit
+# provider を共通設定と変えた場合、llm.model は翻訳に引き継がない。
 
 output:
   # 文字起こしの保存先ディレクトリ。

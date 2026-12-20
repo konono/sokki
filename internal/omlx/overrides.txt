@@ -1,0 +1,9 @@
+# uv --override: oMLX's Git dependencies, replaced by source archives of the
+# SAME commits that oMLX v0.8.7 pins in its pyproject.toml. An archive has no
+# Git history, so setup downloads ~40 MB instead of ~280 MB of history and does
+# not need git. When the oMLX pin in requirements.txt changes, update these
+# commits to the ones in the new oMLX pyproject.toml (TestOverridesMatchOMLX).
+mlx-lm @ https://github.com/ml-explore/mlx-lm/archive/0d4d3d04f8ab7ce4a51e7209e8615755a48ba94d.zip
+mlx-embeddings @ https://github.com/Blaizzy/mlx-embeddings/archive/32981fa4e8064ed664b52071789dd18271fe4206.zip
+mlx-vlm @ https://github.com/Neywa-Labs/mlx-vlm/archive/36494b42c7676081aa3c14878b3175b90c2fedf4.zip
+mlx-audio @ https://github.com/Neywa-Labs/mlx-audio/archive/a6fd88e302b25cbb65bba75fa95b62f9fe431e56.zip

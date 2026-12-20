@@ -19,6 +19,8 @@ func makeProvider(name, model, url string) (Provider, error) {
 		return newClient(model, url)
 	case "claude":
 		return newClaude(model)
+	case "omlx":
+		return newOpenAIClient(model, url)
 	default:
 		return nil, fmt.Errorf("翻訳 provider %q は未対応です", name)
 	}
