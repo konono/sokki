@@ -41,6 +41,8 @@ go run ./cmd/sokki-replay translate -src ~/path/to/transcripts -out /tmp/sokki-r
   -meeting 2030-01-02_100000 -provider omlx -strategy line -speed 1 -runs 3
 go run ./cmd/sokki-replay board -src ~/path/to/transcripts -out /tmp/sokki-replay \
   -split tune -provider omlx -base-url http://127.0.0.1:8000/v1 -model MODEL_ID
+go run ./cmd/sokki-replay translate-blind -src ~/path/to/transcripts -out /tmp/sokki-replay \
+  -meeting 2030-01-02_100000 -run /tmp/sokki-replay/translate-2030-01-02_100000-omlx-line-run1.json
 ```
 
 - `inventory` は文字起こし・会議ボード・履歴・控えを同じベース名で結びます（更新日時では結びません）。会議ごとに言語の推定、行数、長さ、数字を含む行の割合、履歴の版と各版の反映行を記録します。次の問題も記録します: 片側の欠け、版の飛び、控えと履歴の版の違い、履歴の最新版と一致しない会議ボード（手で直した可能性）、終了行の無い記録。会議ボードを作った AI はファイルに記録が無いため `unknown` とし、推定で埋めません。
@@ -54,6 +56,11 @@ go run ./cmd/sokki-replay board -src ~/path/to/transcripts -out /tmp/sokki-repla
   - 画面には匿名 ID ごとに更新回数・失敗・未反映の行数・所要時間（中央値・p95・最大、最終更新）・要約の文字数だけを出します。
   - `-out` に、各回の結果（`board-<匿名ID>.json`）、左右を伏せた比較用の Markdown（`board-pair-<匿名ID>.md`。タイトル・今の話題・要約だけで、版・更新日時・ファイル名を含まない）、正解（`board-key-<split>.json`。どちらがローカルの AI か）を書きます。左右は会議 ID のハッシュで決めます。採点が終わるまで正解は開かないでください。
   - `-meeting` で 1 件、`-split tune|final` で会議ボードを再生できる会議をまとめて扱います（`-max` で件数の上限）。プロンプトや設定の調整は `tune` の会議だけで行い、`final` は最終評価にだけ使います。
+- `translate-blind` は保存済みの翻訳ログ（`.translation.jsonl`、録音時の Claude の訳）を対照に、`translate` の結果と訳の質を比べるためのファイルを作ります。
+  - 対照の翻訳単位（行の範囲）ごとに、同じ行を覆うローカルの訳を集めます。ローカルは単位ごとに最後に訳し終わった版を使い、`line` 方式なら行ごとの訳をつなげます。
+  - 次の区間は比べずに理由ごとの件数だけを数えます: 対照が訳し終わっていない、ローカルの訳が無い行がある、ローカルの単位が対照の範囲をはみ出す（`pair` で 2 行のまとめ方が違う）、同じ番号の英語が一致しない。
+  - `-out` に、区間ごとに左右を伏せた比較用の Markdown（`translate-pair-<匿名ID>.md`。英語と A/B の訳だけで、行番号・時刻・会議名・モデル名を含まない）と、正解（`translate-key-<匿名ID>.json`。区間ごとに A がローカルの AI か）を書きます。左右は会議 ID と区間の番号のハッシュで決めます。比べられる区間が無ければ比較用ファイルを作らず、前回のものがあれば消します。
+  - `-run` は同じ会議の `translate` の結果でなければ拒否します。
 - 原本（`-src`）は読むだけで、名前の変更も上書きもしません。`-out` は `-src` の外でなければ拒否します。
 - 使える AI はローカルの `omlx` / `ollama` だけです。`claude` は会議の本文を外部 API へ送るため拒否します。
 - 画面には件数と時間だけを出します。`-out` の JSON や Markdown にはタイトル・訳文・要約が入るので、Git・CI・外部サービスへ出さないでください。テストは架空の会議（`internal/replay/testdata`）だけを使います。
