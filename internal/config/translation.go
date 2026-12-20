@@ -28,6 +28,25 @@ func validTranslateProvider(p string) bool {
 	return p == ProviderClaude || p == ProviderOllama || p == ProviderOMLX
 }
 
+// InterimTranslationProblem は、暫定訳 (translation.interim) を有効にしたのに
+// 使えない理由を返す。使えるか、有効にしていなければ "" (分割画面かどうかは呼び出し側で確かめる)。
+// 使えなくても確定訳は続ける。
+func (c Config) InterimTranslationProblem() string {
+	if !c.TranslateInterim || c.TranslateMode == "" {
+		return ""
+	}
+	provider, _, _ := c.TranslationLLM()
+	switch {
+	case c.TranslateStrategy != TranslateStrategyLine:
+		return "translation.strategy: line のときだけ使えます"
+	case provider != ProviderOllama && provider != ProviderOMLX:
+		return "ローカルの AI (translation.provider: ollama / omlx) のときだけ使えます"
+	case !c.ShowInterim:
+		return "暫定表示 (--interim) が無効です"
+	}
+	return ""
+}
+
 func validTranslateStrategy(s string) bool {
 	return s == TranslateStrategyPair || s == TranslateStrategyLine
 }

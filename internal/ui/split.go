@@ -546,7 +546,8 @@ func (s *Split) interimRows() []string {
 	if s.interimRaw == "" {
 		return nil
 	}
-	return WrapToWidth("… "+s.interimRaw, s.cols)
+	// 暫定訳 (仮訳) が付くと 2 行以上になる。
+	return wrapLog("… "+s.interimRaw, s.cols)
 }
 
 // buildFrame は画面 1 枚分を組み立てる (ロック済みで呼ぶ)。

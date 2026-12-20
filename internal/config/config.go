@@ -137,6 +137,9 @@ type Config struct {
 	TranslateBaseURL string
 	// 確定原文のまとめ方 (translation.strategy): pair (既定、2 行まで同じ単位で訳し直す) / line (1 行ずつ訳す)。
 	TranslateStrategy string
+	// 確定前の暫定行も仮に訳して表示するか (translation.interim、実験的機能。既定は無効)。
+	// en-ja・line・ローカルの AI (ollama / omlx)・暫定表示あり・分割画面のときだけ働く。
+	TranslateInterim bool
 
 	// 診断
 	Verbose bool

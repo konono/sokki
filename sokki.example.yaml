@@ -154,6 +154,7 @@ summary:
 #   mode: en-ja
 #   provider: omlx        # claude / ollama / omlx。省略時は llm.provider
 #   strategy: line        # line: 確定行ごとにすぐ訳す / pair (既定): 2 行まで訳し直す
+#   interim: false        # true: 確定前の暫定行も仮に訳して表示 (実験的。line・ローカルの AI・分割画面のみ。保存しない)
 #   # base_url を省略すると、sokki setup --omlx で用意した oMLX を sokki が起動して使う。
 #   # 自分で常駐させた oMLX を使う場合は base_url と model (/v1/models の id) を書く。
 #   # base_url: http://127.0.0.1:8000/v1

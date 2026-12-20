@@ -68,6 +68,11 @@ type Options struct {
 	// state when the sink gets to it), no version or partial text is skipped.
 	// It runs on the sink goroutine and must not call back into the worker.
 	OnEvent func(event Unit, at time.Time)
+	// OnInterim, if set, enables provisional translation of interim (unconfirmed)
+	// lines passed to Interim. It receives only finished, still-current results,
+	// under the worker's lock: it must only queue the result for display and must
+	// not call back into the worker. Results are display-only and never saved.
+	OnInterim func(InterimResult)
 }
 type change struct {
 	snapshot Unit
@@ -83,6 +88,8 @@ type Worker struct {
 	onUpdate                func(Unit)
 	onStorageError          func(error)
 	onEvent                 func(Unit, time.Time)
+	onInterim               func(InterimResult)
+	interim                 interimState
 	ctx                     context.Context
 	cancel                  context.CancelFunc
 	preloadCancel           context.CancelFunc
@@ -144,17 +151,18 @@ func NewWithOptions(o Options, path string, onUpdate func(Unit), onStorageError 
 			return nil, err
 		}
 	}
-	return startWorker(c, strategy, path, onUpdate, onStorageError, o.OnEvent), nil
+	return startWorker(c, strategy, path, onUpdate, onStorageError, o), nil
 }
 
 func newWorker(c Provider, strategy, path string, onUpdate func(Unit), onStorageError func(error)) *Worker {
-	return startWorker(c, strategy, path, onUpdate, onStorageError, nil)
+	return startWorker(c, strategy, path, onUpdate, onStorageError, Options{})
 }
 
-func startWorker(c Provider, strategy, path string, onUpdate func(Unit), onStorageError func(error), onEvent func(Unit, time.Time)) *Worker {
+// startWorker uses only the hooks (OnEvent, OnInterim) from o.
+func startWorker(c Provider, strategy, path string, onUpdate func(Unit), onStorageError func(error), o Options) *Worker {
 	ctx, cancel := context.WithCancel(context.Background())
 	preloadCtx, preloadCancel := context.WithTimeout(ctx, startupLimit)
-	w := &Worker{client: c, path: path, onUpdate: onUpdate, onStorageError: onStorageError, onEvent: onEvent, ctx: ctx, cancel: cancel, preloadCancel: preloadCancel, readyDone: make(chan struct{}), genDone: make(chan struct{}), sinkDone: make(chan struct{}), wake: make(chan struct{}, 1), sinkWake: make(chan struct{}, 1), readiness: "loading", persisted: make(map[int]uint64), strategy: strategy}
+	w := &Worker{client: c, path: path, onUpdate: onUpdate, onStorageError: onStorageError, onEvent: o.OnEvent, onInterim: o.OnInterim, ctx: ctx, cancel: cancel, preloadCancel: preloadCancel, readyDone: make(chan struct{}), genDone: make(chan struct{}), sinkDone: make(chan struct{}), wake: make(chan struct{}, 1), sinkWake: make(chan struct{}, 1), readiness: "loading", persisted: make(map[int]uint64), strategy: strategy}
 	go w.preload(preloadCtx)
 	go w.generate()
 	go w.sink()
@@ -215,6 +223,9 @@ func (w *Worker) Accept(index int, line string) {
 	if w.sourceClosed {
 		return
 	}
+	// 確定行を優先する: 実行中・待ちの暫定訳はここで取り消す。
+	w.dropInterimLocked()
+	w.interim.hasSegment = false
 	now := time.Now()
 	if w.strategy == StrategyLine {
 		w.acceptLineLocked(index, line, now)
@@ -390,6 +401,12 @@ func (w *Worker) generate() {
 			}
 		}
 		if !found {
+			// 確定訳の待ちが無いときだけ、暫定訳を 1 件進める。
+			if ij := w.nextInterimLocked(time.Now()); ij != nil {
+				w.runInterimLocked(ij)
+				w.mu.Unlock()
+				continue
+			}
 			if w.sourceClosed {
 				w.sinkClosed = true
 				w.mu.Unlock()
@@ -513,6 +530,7 @@ func (w *Worker) CloseSource() time.Time {
 		return w.deadline
 	}
 	w.sourceClosed = true
+	w.dropInterimLocked()
 	w.deadline = time.Now().Add(finishLimit)
 	if w.open != nil {
 		w.sealLocked(w.open, "eof", time.Now())
