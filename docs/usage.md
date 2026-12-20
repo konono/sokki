@@ -215,7 +215,37 @@ sokki transcribe --profile en lecture.mkv         # 英語 (en profile なら日
 
 ### 英語会議を日本語へライブ翻訳する (明示選択)
 
-英語を認識し（既定の Cohere、または Whisper）、保存された確定原文だけを、共通設定で選んだ Claude または既存のローカル Ollama に渡します。Claude CLI の認証、または Ollama server とモデルは事前に利用者が用意してください。sokki は daemon 起動やモデル取得をしません。Qwen ASR はこの英語翻訳モードでは使えません。
+英語を認識し（既定の Cohere、または Whisper）、保存された確定原文だけを、選んだ AI（Claude、既存のローカル Ollama、または oMLX）に渡します。Qwen ASR はこの英語翻訳モードでは使えません。
+
+<a id="translation-omlx"></a>
+
+#### 翻訳だけローカル LLM (oMLX) で速く訳す（Apple Silicon の Mac）
+
+会議テキストを外に出さずに、確定した英語を 1 行ずつすぐ訳します。要約は共通設定（既定は Claude）のままにできます。
+
+```sh
+sokki setup --omlx      # 初回だけ: oMLX と翻訳モデル Gemma 4 E2B (約 3.6 GB) を ~/.local/share/sokki/omlx に用意
+sokki --profile en --translation-provider omlx --translation-strategy line
+```
+
+設定ファイルなら次のとおりです。
+
+```yaml
+translation:
+  provider: omlx
+  strategy: line
+```
+
+- `base_url` を書かなければ、sokki が用意した oMLX を空いている loopback のポートで起動し、録音の終了時に止めます。起動とモデルの読み込みは録音を始めた後に背景で行い、その間の原文は保存を続けます。
+- 自分で常駐させた oMLX（`omlx serve` や Mac アプリ）を使う場合は、`base_url: http://127.0.0.1:8000/v1` と `model:`（`/v1/models` の `id`）を書きます。sokki は起動も停止もしません。
+- `strategy: line` は確定行ごとに 1 つの訳を作り、次の行が来ても前の訳を消しません。直前の最大 2 行は文脈としてだけ渡します。既定の `pair` は従来どおりです（下記）。
+- `translation.provider` を共通設定と違う AI にした場合、`llm.model` は翻訳に引き継ぎません。`provider: ollama` なら `translation.model` が必要です。
+
+参考値（M4 Max、sokki が起動した oMLX と Gemma 4 E2B 4bit、架空の会議 6 行を 2 回。録音開始から翻訳の準備完了まで約 7 秒）: 確定行を受け取ってから最初の日本語が出るまで中央値 0.04 秒、訳し終わるまで中央値 0.16 秒（最大 0.23 秒）。実際の会議での精度と速度は未評価です。音声認識が行を確定するまでの待ち（発話の終わりの無音 0.5 秒と認識時間）はこれとは別にかかります。
+
+#### Claude または Ollama で訳す
+
+Claude CLI の認証、または Ollama server とモデルは事前に利用者が用意してください。Claude と Ollama では、sokki は daemon 起動やモデル取得をしません。
 
 [Claude](ai.md#setup-claude)の準備後、組み込みの `en` profile で始められます:
 
@@ -243,11 +273,11 @@ sokki --backend whisper --lang en \
   --llm-ollama-url http://127.0.0.1:11434
 ```
 
-自動要約は既定で無効なので、両例とも翻訳だけが動きます（設定ファイルで `summary.enabled: true` にしていれば要約も動きます）。要約も使う場合は `--auto-summary` を追加します。要約と翻訳は同じLLMを使います。
+自動要約は既定で無効なので、両例とも翻訳だけが動きます（設定ファイルで `summary.enabled: true` にしていれば要約も動きます）。要約も使う場合は `--auto-summary` を追加します。`translation.provider`（`--translation-provider`）を指定しなければ、要約と翻訳は同じLLMを使います。指定すれば翻訳だけ別のAIにできます（[oMLX で翻訳](#translation-omlx)）。
 
-設定ファイルなら `transcription.language: en` と、`translation.mode: en-ja`、`llm.provider: ollama`、`llm.model: gemma4:e4b` を指定します。優先順位は明示CLI > 選択profile > 共通root > 既定値です。既定の翻訳は無効で、無効時には翻訳用 Ollama へ一切アクセスしません。戻す場合は `--translate ""`、または選択profileの `translation.mode: ""` でrootからの継承も含めて無効化します（profileなしならrootに設定）。要約と翻訳のprovider/modelは共通です。Ollama指定時は有効な要約も同じモデルを使います。翻訳だけを止めても共通設定は残ります。既存の `--summary-provider/model/ollama-url` と `summary.provider/model/ollama_url` は共通設定の別名として維持します。CLIの新旧同時指定は同じ項目ごとにエラーです。同じ階層では `llm.*` が対応する `summary.*` より優先し、`llm.model: ""` は旧モデル値を明示的に消します。`summary.command` は翻訳有効時には使えません。
+設定ファイルなら `transcription.language: en` と、`translation.mode: en-ja`、`llm.provider: ollama`、`llm.model: gemma4:e4b` を指定します。優先順位は明示CLI > 選択profile > 共通root > 既定値です。既定の翻訳は無効で、無効時には翻訳用 Ollama へ一切アクセスしません。戻す場合は `--translate ""`、または選択profileの `translation.mode: ""` でrootからの継承も含めて無効化します（profileなしならrootに設定）。`translation.provider` を指定しない場合、要約と翻訳のprovider/modelは共通で、Ollama指定時は有効な要約も同じモデルを使います。`translation.provider` を指定した場合、翻訳は `translation.model` / `translation.base_url` を使い、要約は共通設定のままです。翻訳に使うproviderがある層で変わり（`translation.provider` でも、それに従う共通の `llm.provider` でも）、その層で `translation.model` / `base_url` を書いていなければ、下の層の値は引き継ぎません。翻訳だけを止めても共通設定は残ります。既存の `--summary-provider/model/ollama-url` と `summary.provider/model/ollama_url` は共通設定の別名として維持します。CLIの新旧同時指定は同じ項目ごとにエラーです。同じ階層では `llm.*` が対応する `summary.*` より優先し、`llm.model: ""` は旧モデル値を明示的に消します。`summary.command` は、翻訳が共通設定を使う場合（`translation.provider` 未指定）は翻訳有効時に使えません。`translation.provider` を指定すれば併用できます。
 
-原文は従来どおり `<会議>.txt` と IPC に保存されます。翻訳on時は日本語を主表示し、`EN:` に確定原文を併記します。別の `<会議>.ja.txt` に現在の訳と状態、`<会議>.translation.jsonl` にunit/versionの更新履歴を残します。確定原文1行で訳を開始し、次の確定行が最初の行の受領から15秒以内なら2行をまとめて訳し直します。2行目がなければ15秒または終了時にそのunitを閉じます。15秒は原文をまとめる期限で、訳が完成する期限ではありません。先行2原文は文脈だけに使い、訳す対象には含めません。
+原文は従来どおり `<会議>.txt` と IPC に保存されます。翻訳on時は日本語を主表示し、`EN:` に確定原文を併記します。別の `<会議>.ja.txt` に現在の訳と状態、`<会議>.translation.jsonl` にunit/versionの更新履歴を残します。原文のまとめ方は `translation.strategy` で選びます。既定の `pair` では、確定原文1行で訳を開始し、次の確定行が最初の行の受領から15秒以内なら2行をまとめて訳し直します。2行目がなければ15秒または終了時にそのunitを閉じます。15秒は原文をまとめる期限で、訳が完成する期限ではありません。`line` では確定行ごとに1つのunitを作ってすぐ閉じ、次の行が来ても前の訳を消したり訳し直したりしません。どちらも先行2原文は文脈だけに使い、訳す対象には含めません。
 
 TTYは英語原文と日本語訳を同じ表示位置で更新し、訳の待機中は「翻訳中…」と表示します。各翻訳unitの番号・状態ヘッダーは表示しません。非TTYはunit/version/state付きの追記で改訂を示します。読み込み中・失敗・終了期限超過でも英語原文と未訳理由を残し、録音と原文保存は続きます。モデル準備は録音開始後の背景処理です。通常の翻訳通信は最大60秒、録音終了後の翻訳処理・保存待ちは原文EOFから最大30秒、その後の最終表示・端末復元待ちは最大2秒です。Claude は安全なCLIプリセットでツール・MCP・セッション履歴を使わず、readinessは実行ファイルの存在のみで認証成功を保証しません。Ollama の `keep_alive:5m` は会議中の常時メモリ保持を保証せず、長い無音の後に再ロードする場合があります。終了時に共有 Ollama モデルを強制unloadしません。
 

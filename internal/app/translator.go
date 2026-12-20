@@ -1,0 +1,54 @@
+package app
+
+import (
+	"context"
+	"fmt"
+
+	"github.com/konono/sokki/internal/config"
+	"github.com/konono/sokki/internal/omlx"
+	"github.com/konono/sokki/internal/translation"
+)
+
+// newTranslator は翻訳用に解決した設定 (translation.* が無ければ共通の llm.*) で
+// 翻訳ワーカーを作る。表示用のラベルも返す。
+//
+// translation.provider: omlx で base_url を指定していなければ、sokki setup --omlx で
+// 用意した oMLX を sokki が起動する (起動は翻訳ワーカーの背景準備の中で行い、録音を待たせない)。
+// 翻訳ワーカーの Close でサーバーも止まる。
+func newTranslator(cfg config.Config, path string, onUpdate func(translation.Unit), onStorageError func(error)) (*translation.Worker, string, error) {
+	provider, model, url := cfg.TranslationLLM()
+	o := translation.Options{Provider: provider, Model: model, URL: url, Strategy: cfg.TranslateStrategy}
+	if provider == config.ProviderOMLX && url == "" {
+		env, err := omlx.DefaultEnv()
+		if err == nil {
+			err = env.Check()
+		}
+		if err != nil {
+			return nil, translatorLabel(provider, model, cfg.TranslateStrategy),
+				fmt.Errorf("%w\n対処: sokki setup --omlx を実行するか、起動済みの oMLX を translation.base_url で指定してください", err)
+		}
+		if o.Model == "" {
+			o.Model = omlx.ModelID
+		}
+		o.Launch = func(ctx context.Context) (string, func(), error) {
+			s, err := env.Start(ctx)
+			if err != nil {
+				return "", nil, err
+			}
+			return s.BaseURL, s.Close, nil
+		}
+	}
+	label := translatorLabel(provider, o.Model, cfg.TranslateStrategy)
+	if o.Launch != nil {
+		label += " (sokki が oMLX を起動)"
+	}
+	w, err := translation.NewWithOptions(o, path, onUpdate, onStorageError)
+	return w, label, err
+}
+
+func translatorLabel(provider, model, strategy string) string {
+	if model == "" {
+		model = "既定"
+	}
+	return fmt.Sprintf("%s / %s / %s", provider, model, strategy)
+}

@@ -23,14 +23,20 @@ var yamlBackedFlags = map[string]func(dst, src *Config){
 	// 自動要約も設定ファイルで指定できるので、
 	// 明示したフラグのときだけ上書きする。
 	// 無条件に写すと YAML の値が既定値で潰れる。
-	"auto-summary":       func(dst, src *Config) { dst.AutoSummary = src.AutoSummary },
-	"summary-provider":   func(dst, src *Config) { dst.SummaryProvider = src.SummaryProvider },
-	"summary-model":      func(dst, src *Config) { dst.SummaryModel = src.SummaryModel },
-	"summary-ollama-url": func(dst, src *Config) { dst.OllamaURL = src.OllamaURL },
-	"translate":          func(dst, src *Config) { dst.TranslateMode = src.TranslateMode },
-	"llm-provider":       func(dst, src *Config) { dst.SummaryProvider = src.SummaryProvider },
-	"llm-model":          func(dst, src *Config) { dst.SummaryModel = src.SummaryModel },
-	"llm-ollama-url":     func(dst, src *Config) { dst.OllamaURL = src.OllamaURL },
+	"auto-summary":         func(dst, src *Config) { dst.AutoSummary = src.AutoSummary },
+	"summary-provider":     func(dst, src *Config) { dst.SummaryProvider = src.SummaryProvider },
+	"summary-model":        func(dst, src *Config) { dst.SummaryModel = src.SummaryModel },
+	"summary-ollama-url":   func(dst, src *Config) { dst.OllamaURL = src.OllamaURL },
+	"translate":            func(dst, src *Config) { dst.TranslateMode = src.TranslateMode },
+	"llm-provider":         func(dst, src *Config) { dst.SummaryProvider = src.SummaryProvider },
+	"llm-model":            func(dst, src *Config) { dst.SummaryModel = src.SummaryModel },
+	"llm-ollama-url":       func(dst, src *Config) { dst.OllamaURL = src.OllamaURL },
+	"translation-provider": func(dst, src *Config) { dst.TranslateProvider = src.TranslateProvider },
+	"translation-model": func(dst, src *Config) {
+		dst.TranslateModel, dst.TranslateModelSet = src.TranslateModel, true
+	},
+	"translation-base-url": func(dst, src *Config) { dst.TranslateBaseURL = src.TranslateBaseURL },
+	"translation-strategy": func(dst, src *Config) { dst.TranslateStrategy = src.TranslateStrategy },
 }
 
 // Resolve は「明示した CLI フラグ > YAML > 既定値」の優先順位で設定を決める。
@@ -59,11 +65,15 @@ func resolve(base, parsed Config, fs *flag.FlagSet, file, selected *File) Config
 
 	// 3. 明示された CLI フラグで上書きする。
 	explicit := explicitFlags(fs)
+	translateBefore := out.effectiveTranslateProvider()
 	for name, apply := range yamlBackedFlags {
 		if explicit[name] {
 			apply(&out, &parsed)
 		}
 	}
+	// CLI も 1 つの層として扱う: 翻訳の provider が変わったのに --translation-model /
+	// --translation-base-url が無ければ、設定ファイルのモデル・URL は引き継がない。
+	out.dropInheritedTranslationLLM(translateBefore, explicit["translation-model"], explicit["translation-base-url"])
 
 	// 内蔵辞書を加える (設定ファイルに書いた置換が優先)。
 	addBuiltinDictionary(&out)

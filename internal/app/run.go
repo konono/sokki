@@ -137,13 +137,18 @@ func Run(ctx context.Context, cfg config.Config, con *ui.Console) error {
 		con.Info("会議ボード   : %s", boards.MarkdownPath())
 	}
 	con.Info("LLM 設定     : %s / model=%q / summary=%t / translation=%t", cfg.SummaryProvider, cfg.SummaryModel, cfg.AutoSummary, cfg.TranslateMode != "")
+	if cfg.TranslateMode != "" {
+		p, m, _ := cfg.TranslationLLM()
+		con.Info("翻訳 AI      : %s", translatorLabel(p, m, cfg.TranslateStrategy))
+	}
 	con.Info("録音を開始しました。Ctrl-C で終了します。")
 	con.Info("%s", "----------------------------------------")
 
 	v.Start()
 	var translator *translation.Worker
 	if cfg.TranslateMode != "" {
-		translator, err = translation.NewWithProvider(cfg.SummaryProvider, cfg.SummaryModel, cfg.OllamaURL, writer.Path(), v.Translation, func(err error) {
+		var label string
+		translator, label, err = newTranslator(cfg, writer.Path(), v.Translation, func(err error) {
 			v.Warn("翻訳sidecarの保存に失敗しました: %v (原文保存は継続)", err)
 		})
 		if err != nil {
@@ -156,12 +161,12 @@ func Run(ctx context.Context, cfg config.Config, con *ui.Console) error {
 			lv.mu.Lock()
 			lv.translationStatus = translator.Status
 			lv.mu.Unlock()
-			v.Info("翻訳: en-ja / %s を背景準備中 (原文保存と録音は継続)", cfg.SummaryModel)
+			v.Info("翻訳: en-ja / %s を背景準備中 (原文保存と録音は継続)", label)
 			go func() {
 				<-translator.ReadyDone()
 				s := translator.Status()
 				if s.Readiness == "ready" {
-					v.Info("翻訳モデル: ready (%s)", cfg.SummaryModel)
+					v.Info("翻訳モデル: ready (%s)", label)
 				} else {
 					v.Warn("翻訳モデル: failed: %s (原文は保持)", s.ReadinessError)
 				}

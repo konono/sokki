@@ -47,6 +47,23 @@ type Status struct {
 	Units          int
 }
 type job struct{ id, version int }
+
+// 確定原文のまとめ方 (config.TranslateStrategy* と同じ値)。
+const (
+	StrategyPair = "pair"
+	StrategyLine = "line"
+)
+
+// Options selects the provider and how saved source lines become units.
+type Options struct {
+	Provider, Model, URL string
+	// Strategy is StrategyPair (default) or StrategyLine.
+	Strategy string
+	// Launch, if set, starts an OpenAI-compatible server owned by sokki during
+	// the background preload (Provider must be "omlx"; URL is ignored).
+	// Close stops it.
+	Launch LaunchFunc
+}
 type change struct{ snapshot Unit }
 
 // Worker owns source grouping, requests, and a separate, ordered output sink.
@@ -83,6 +100,7 @@ type Worker struct {
 	finishTimer             *time.Timer
 	activeID, activeVersion int
 	activeCancel            context.CancelFunc
+	strategy                string
 }
 
 func New(model, url, path string, onUpdate func(Unit), onStorageError func(error)) (*Worker, error) {
@@ -90,17 +108,44 @@ func New(model, url, path string, onUpdate func(Unit), onStorageError func(error
 }
 
 func NewWithProvider(provider, model, url, path string, onUpdate func(Unit), onStorageError func(error)) (*Worker, error) {
-	c, err := makeProvider(provider, model, url)
-	if err != nil {
-		return nil, err
+	return NewWithOptions(Options{Provider: provider, Model: model, URL: url}, path, onUpdate, onStorageError)
+}
+
+// NewWithOptions starts a worker. The model is loaded in the background.
+func NewWithOptions(o Options, path string, onUpdate func(Unit), onStorageError func(error)) (*Worker, error) {
+	strategy := o.Strategy
+	if strategy == "" {
+		strategy = StrategyPair
 	}
+	if strategy != StrategyPair && strategy != StrategyLine {
+		return nil, fmt.Errorf("翻訳の strategy %q は未対応です (pair / line)", strategy)
+	}
+	var c Provider
+	if o.Launch != nil {
+		if o.Provider != "omlx" {
+			return nil, fmt.Errorf("翻訳 provider %q はサーバーの起動に対応していません", o.Provider)
+		}
+		if strings.TrimSpace(o.Model) == "" {
+			return nil, fmt.Errorf("oMLX 翻訳にはモデル ID が必要です")
+		}
+		c = &launchProvider{launch: o.Launch, model: strings.TrimSpace(o.Model)}
+	} else {
+		var err error
+		if c, err = makeProvider(o.Provider, o.Model, o.URL); err != nil {
+			return nil, err
+		}
+	}
+	return newWorker(c, strategy, path, onUpdate, onStorageError), nil
+}
+
+func newWorker(c Provider, strategy, path string, onUpdate func(Unit), onStorageError func(error)) *Worker {
 	ctx, cancel := context.WithCancel(context.Background())
 	preloadCtx, preloadCancel := context.WithTimeout(ctx, startupLimit)
-	w := &Worker{client: c, path: path, onUpdate: onUpdate, onStorageError: onStorageError, ctx: ctx, cancel: cancel, preloadCancel: preloadCancel, readyDone: make(chan struct{}), genDone: make(chan struct{}), sinkDone: make(chan struct{}), wake: make(chan struct{}, 1), sinkWake: make(chan struct{}, 1), readiness: "loading", persisted: make(map[int]uint64)}
+	w := &Worker{client: c, path: path, onUpdate: onUpdate, onStorageError: onStorageError, ctx: ctx, cancel: cancel, preloadCancel: preloadCancel, readyDone: make(chan struct{}), genDone: make(chan struct{}), sinkDone: make(chan struct{}), wake: make(chan struct{}, 1), sinkWake: make(chan struct{}, 1), readiness: "loading", persisted: make(map[int]uint64), strategy: strategy}
 	go w.preload(preloadCtx)
 	go w.generate()
 	go w.sink()
-	return w, nil
+	return w
 }
 
 func clone(u *Unit) Unit {
@@ -158,18 +203,15 @@ func (w *Worker) Accept(index int, line string) {
 		return
 	}
 	now := time.Now()
+	if w.strategy == StrategyLine {
+		w.acceptLineLocked(index, line, now)
+		return
+	}
 	if w.open != nil && !now.Before(w.open.OpenedAt.Add(groupWindow)) {
 		w.sealLocked(w.open, "15s", now)
 	}
 	if w.open == nil {
-		from := len(w.source) - 2
-		if from < 0 {
-			from = 0
-		}
-		ctxLines := append([]string(nil), w.source[from:]...)
-		for len(strings.Join(ctxLines, "\n")) > contextLimit && len(ctxLines) > 0 {
-			ctxLines = ctxLines[1:]
-		}
+		ctxLines := w.contextLocked()
 		u := &Unit{ID: len(w.units) + 1, Version: 1, SourceIndices: []int{index}, Source: []string{line}, Context: ctxLines, OpenedAt: now, State: "queued"}
 		w.units = append(w.units, u)
 		w.open = u
@@ -213,6 +255,39 @@ func (w *Worker) Accept(index int, line string) {
 		}
 	}
 	w.source = append(w.source, line)
+}
+
+// contextLocked returns up to two previous source lines (4 KiB at most).
+// They are context only and never part of the translated target.
+func (w *Worker) contextLocked() []string {
+	from := len(w.source) - 2
+	if from < 0 {
+		from = 0
+	}
+	ctxLines := append([]string(nil), w.source[from:]...)
+	for len(strings.Join(ctxLines, "\n")) > contextLimit && len(ctxLines) > 0 {
+		ctxLines = ctxLines[1:]
+	}
+	return ctxLines
+}
+
+// acceptLineLocked gives each saved line its own unit. The source range is
+// closed at once (no timer, no waiting for the next line), and a later line
+// never clears or re-translates an earlier unit.
+func (w *Worker) acceptLineLocked(index int, line string, now time.Time) {
+	u := &Unit{ID: len(w.units) + 1, Version: 1, SourceIndices: []int{index}, Source: []string{line}, Context: w.contextLocked(),
+		OpenedAt: now, ClosedAt: now, Closed: true, CloseReason: "line", State: "queued"}
+	w.units = append(w.units, u)
+	w.source = append(w.source, line)
+	// Publish the source slot before any request can publish a response.
+	w.emitLocked(u)
+	if w.readiness == "failed" {
+		u.State = "untranslated"
+		u.Error = w.readinessError
+		w.emitLocked(u)
+		return
+	}
+	w.queueLocked(u)
 }
 
 func (w *Worker) seal(id int, reason string) {
@@ -340,7 +415,9 @@ func (w *Worker) generate() {
 			w.mu.Lock()
 			if j.id <= len(w.units) {
 				cur := w.units[j.id-1]
-				if cur.Version == j.version && cur.ID == len(w.units) && w.ctx.Err() == nil {
+				// In pair mode only the newest unit streams, so an older slot does not
+				// flicker; in line mode every unit is final in range and may stream.
+				if cur.Version == j.version && (w.strategy == StrategyLine || cur.ID == len(w.units)) && w.ctx.Err() == nil {
 					cur.State = "provisional"
 					cur.Japanese = part
 					w.emitLocked(cur)

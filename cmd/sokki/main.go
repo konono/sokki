@@ -22,6 +22,7 @@ import (
 	"github.com/konono/sokki/internal/audio"
 	"github.com/konono/sokki/internal/cohere"
 	"github.com/konono/sokki/internal/config"
+	"github.com/konono/sokki/internal/omlx"
 	"github.com/konono/sokki/internal/session"
 	"github.com/konono/sokki/internal/ui"
 	"github.com/konono/sokki/internal/version"
@@ -332,6 +333,7 @@ func isHelpArg(a string) bool {
 func runSetup(args []string) int {
 	fs := flag.NewFlagSet("sokki setup", flag.ContinueOnError)
 	force := fs.Bool("force", false, "準備済みでも作り直す (モデルは取得済みの分を使う)")
+	withOMLX := fs.Bool("omlx", false, "翻訳用のローカル LLM (oMLX と Gemma 4 E2B) も用意する (Apple Silicon の Mac のみ)")
 	fs.Usage = func() {
 		fmt.Fprint(os.Stderr, `sokki setup - 既定の音声認識 (Cohere Transcribe 2) の環境を用意する
 
@@ -339,8 +341,13 @@ Python 3.12 の隔離環境 (約 1 GB) とモデル (約 4 GB) を ~/.local/shar
 ($XDG_DATA_HOME があればその下) に用意し、モデルを読み込めることを確かめます。
 uv があれば uv で Python を用意します。無ければ python3.12 を使います。
 
+--omlx を付けると、英→日のライブ翻訳に使うローカル LLM サーバー oMLX と翻訳モデル
+(Gemma 4 E2B Instruct 4bit、約 3.6 GB) も ~/.local/share/sokki/omlx に用意し、
+1 文訳せることを確かめます (uv が必要。git は不要)。録音時に translation.provider: omlx を
+指定すると、sokki がこの oMLX を起動して翻訳に使い、終了時に止めます。
+
 使い方:
-  sokki setup [--force]
+  sokki setup [--force] [--omlx]
 
 `)
 		printFlags(fs)
@@ -355,18 +362,36 @@ uv があれば uv で Python を用意します。無ければ python3.12 を�
 		fs.Usage()
 		return 1
 	}
+	if *withOMLX && !omlx.Supported() {
+		fmt.Fprintf(os.Stderr, "エラー: --omlx は Apple Silicon の Mac 専用です\n")
+		return 1
+	}
 	env, err := cohere.DefaultEnv()
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "エラー: %v\n", err)
 		return 1
 	}
-	if !*force && env.Check() == nil {
-		fmt.Printf("Cohere の環境は準備済みです: %s\n", env.Dir)
-		return 0
-	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
-	if err := env.Setup(ctx, os.Stdout); err != nil {
+	if !*force && env.Check() == nil {
+		fmt.Printf("Cohere の環境は準備済みです: %s\n", env.Dir)
+	} else if err := env.Setup(ctx, os.Stdout); err != nil {
+		fmt.Fprintf(os.Stderr, "エラー: %v\n", err)
+		return 1
+	}
+	if !*withOMLX {
+		return 0
+	}
+	oenv, err := omlx.DefaultEnv()
+	if err != nil {
+		fmt.Fprintf(os.Stderr, "エラー: %v\n", err)
+		return 1
+	}
+	if !*force && oenv.Check() == nil {
+		fmt.Printf("oMLX の環境は準備済みです: %s\n", oenv.Dir)
+		return 0
+	}
+	if err := oenv.Setup(ctx, os.Stdout); err != nil {
 		fmt.Fprintf(os.Stderr, "エラー: %v\n", err)
 		return 1
 	}
@@ -571,6 +596,10 @@ func registerRecognitionFlags(fs *flag.FlagSet, cfg *config.Config) {
 	fs.StringVar(&cfg.SummaryProvider, "llm-provider", cfg.SummaryProvider, "要約と翻訳に共通の AI (claude / ollama)")
 	fs.StringVar(&cfg.SummaryModel, "llm-model", "", "要約と翻訳に共通のモデル")
 	fs.StringVar(&cfg.OllamaURL, "llm-ollama-url", cfg.OllamaURL, "共通の Ollama server URL (loopback のみ)")
+	fs.StringVar(&cfg.TranslateProvider, "translation-provider", "", "翻訳だけに使う AI: claude / ollama / omlx (既定: 共通の --llm-provider)")
+	fs.StringVar(&cfg.TranslateModel, "translation-model", "", "翻訳だけに使うモデル (omlx は省略時 sokki setup --omlx のモデル)")
+	fs.StringVar(&cfg.TranslateBaseURL, "translation-base-url", "", "翻訳 API の URL (loopback のみ。omlx は省略時 sokki が oMLX を起動)")
+	fs.StringVar(&cfg.TranslateStrategy, "translation-strategy", cfg.TranslateStrategy, "確定原文のまとめ方: pair (2 行まで訳し直す) / line (1 行ずつ訳す)")
 	fs.DurationVar(&cfg.SilenceHangover, "silence", cfg.SilenceHangover, "この長さの無音で発話を確定する")
 	fs.DurationVar(&cfg.MaxSegment, "max-segment", cfg.MaxSegment, "1 発話区間の最大長")
 	fs.DurationVar(&cfg.SplitSearch, "split-search", cfg.SplitSearch, "最大長で区切るとき、手前のこの幅で最も静かな位置を探す (0 で最大長ちょうど)")

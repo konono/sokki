@@ -46,6 +46,7 @@ Go・uv・仮想オーディオデバイス（Loopback / BlackHole / VB-CABLE）
 |---|---|---|
 | sokki 本体 (`go install`) | `~/go/bin/sokki` | `%USERPROFILE%\go\bin\sokki.exe` |
 | Cohere の環境（Python 環境・依存・ffmpeg・モデル、約 5 GB） | `~/.local/share/sokki/cohere` | `%LOCALAPPDATA%\sokki\cohere` |
+| oMLX の環境（`sokki setup --omlx` のときだけ。Python 環境・oMLX・翻訳モデル・oMLX の設定とログ、約 5 GB） | `~/.local/share/sokki/omlx` | — |
 | uv が取得した Python 3.12（Cohere の環境が参照する） | `~/.local/share/uv/python` | `%APPDATA%\uv\python` |
 | uv のダウンロードキャッシュ（約 1 GB） | `~/.cache/uv` | `%LOCALAPPDATA%\uv\cache` |
 | 設定ファイル（自分で作った場合だけ） | `~/.config/sokki/config.yaml` | `%USERPROFILE%\.config\sokki\config.yaml` |
@@ -53,7 +54,8 @@ Go・uv・仮想オーディオデバイス（Loopback / BlackHole / VB-CABLE）
 | セッションの記録（AI/MCP から起動したときだけ） | `~/.local/state/sokki/sessions` | `%USERPROFILE%\.local\state\sokki\sessions` |
 
 - uv の Python とキャッシュは uv の置き場所にあり、ほかの uv のプロジェクトと共有されます。**uv の Python を消すと Cohere の環境が動かなくなります**（`sokki setup --force` で作り直せます）。キャッシュは消しても動作に影響しません。
-- sokki を片付けるときは、Cohere の環境のフォルダーと sokki 本体を消します。uv も使わないなら `uv cache clean` と `uv python uninstall 3.12` を実行してから uv を削除します。
+- oMLX の設定・ログ・キャッシュも `~/.local/share/sokki/omlx/home` に置き、`~/.omlx` には書きません。
+- sokki を片付けるときは、Cohere の環境のフォルダー（oMLX を用意した場合は oMLX の環境のフォルダーも）と sokki 本体を消します。uv も使わないなら `uv cache clean` と `uv python uninstall 3.12` を実行してから uv を削除します。
   文字起こし・設定ファイル・セッションの記録は自動では消えないので、要らなければ手で消してください。
 
 自分で用意した Python とモデルを使う場合は、両方を**絶対パス**で指定します
