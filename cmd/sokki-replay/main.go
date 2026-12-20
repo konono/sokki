@@ -38,6 +38,8 @@ func main() {
 		err = runTranslate(os.Args[2:], os.Stdout)
 	case "board":
 		err = runBoard(os.Args[2:], os.Stdout)
+	case "translate-blind":
+		err = runTranslateBlind(os.Args[2:], os.Stdout)
 	case "-h", "--help", "help":
 		usage(os.Stdout)
 		return
@@ -62,6 +64,9 @@ func usage(w io.Writer) {
   sokki-replay board -src DIR (-meeting ID | -split tune|final) -out OUT -provider omlx|ollama [options]
       Claude の履歴と同じ区間でローカルの AI に会議ボードを作り直させ、所要時間・失敗・
       未反映を数える。比較用に左右を伏せた Markdown と、別ファイルの正解を書く。
+  sokki-replay translate-blind -src DIR -meeting ID -run OUT/translate-...-runN.json -out OUT
+      保存済みの翻訳ログ (対照) と translate の結果を同じ英語の区間で並べ、区間ごとに
+      左右を伏せた比較用 Markdown と、別ファイルの正解を書く。
 
 原本 (-src) は読むだけで、OUT は -src の外に置く。AI はローカルのものだけを使う。
 `)
