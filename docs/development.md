@@ -28,6 +28,26 @@ make test-e2e     # 実機テスト（whisper-server + 実モデルを使用）
 `make test-e2e` は `say` で生成した日本語音声を使い、
 区間検出 → whisper.cpp → 重複抑制 → 保存 の全段を通します（音声デバイスは使いません）。
 
+<a id="replay"></a>
+
+## 保存済み会議の棚卸しと再生（開発用）
+
+ローカル LLM の評価用に、保存済みの会議を読み取り専用で扱う開発ツール `sokki-replay` があります。配布物には含めません。
+音声認識の評価（`sokki eval`）とは別のツールです。
+
+```sh
+go run ./cmd/sokki-replay inventory -src ~/path/to/transcripts -out /tmp/sokki-replay
+go run ./cmd/sokki-replay translate -src ~/path/to/transcripts -out /tmp/sokki-replay \
+  -meeting 2030-01-02_100000 -provider omlx -strategy line -speed 1 -runs 3
+```
+
+- `inventory` は文字起こし・会議ボード・履歴・控えを同じベース名で結びます（更新日時では結びません）。会議ごとに言語の推定、行数、長さ、数字を含む行の割合、履歴の版と各版の反映行を記録します。次の問題も記録します: 片側の欠け、版の飛び、控えと履歴の版の違い、履歴の最新版と一致しない会議ボード（手で直した可能性）、終了行の無い記録。会議ボードを作った AI はファイルに記録が無いため `unknown` とし、推定で埋めません。
+- 会議は開始日時のハッシュだけで調整用（`tune`）と最終評価用（`final`）におよそ半々に分けます。会議が増えても既存の会議の割当ては変わらず、同じ開始日時の会議は必ず同じ側になります。
+- `translate` は確定行を保存時の間隔（`-speed` 倍）で録音時と同じ翻訳ワーカーへ渡し、版ごとに、行を渡してから最初の日本語が出るまでと訳し終わるまでを測ります。`pair` で 2 行目により置き換わった版と未訳は件数で数え、時間の集計には入れません。`-provider omlx` で `-base-url` を省略すると `sokki setup --omlx` の oMLX を 1 回だけ起動し、`-runs` の 1 回目が初回ロード、2 回目以降が常駐後になります。
+- 原本（`-src`）は読むだけで、名前の変更も上書きもしません。`-out` は `-src` の外でなければ拒否します。
+- 使える AI はローカルの `omlx` / `ollama` だけです。`claude` は会議の本文を外部 API へ送るため拒否します。
+- 画面には件数と時間だけを出します。`-out` の JSON にはタイトルや訳文が入るので、Git・CI・外部サービスへ出さないでください。テストは架空の会議（`internal/replay/testdata`）だけを使います。
+
 ## リリース管理者向け
 
 `.github/workflows/release.yml` は `main` へのPRとpushでmacOSとWindows・Go 1.26の

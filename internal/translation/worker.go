@@ -63,8 +63,16 @@ type Options struct {
 	// the background preload (Provider must be "omlx"; URL is ignored).
 	// Close stops it.
 	Launch LaunchFunc
+	// OnEvent, if set, receives every queued change in order with the time it
+	// happened, before onUpdate. Unlike onUpdate (which sees the unit's latest
+	// state when the sink gets to it), no version or partial text is skipped.
+	// It runs on the sink goroutine and must not call back into the worker.
+	OnEvent func(event Unit, at time.Time)
 }
-type change struct{ snapshot Unit }
+type change struct {
+	snapshot Unit
+	at       time.Time
+}
 
 // Worker owns source grouping, requests, and a separate, ordered output sink.
 // Accept takes only its state lock; it never waits for HTTP, a terminal, or disk.
@@ -74,6 +82,7 @@ type Worker struct {
 	path                    string
 	onUpdate                func(Unit)
 	onStorageError          func(error)
+	onEvent                 func(Unit, time.Time)
 	ctx                     context.Context
 	cancel                  context.CancelFunc
 	preloadCancel           context.CancelFunc
@@ -135,13 +144,17 @@ func NewWithOptions(o Options, path string, onUpdate func(Unit), onStorageError 
 			return nil, err
 		}
 	}
-	return newWorker(c, strategy, path, onUpdate, onStorageError), nil
+	return startWorker(c, strategy, path, onUpdate, onStorageError, o.OnEvent), nil
 }
 
 func newWorker(c Provider, strategy, path string, onUpdate func(Unit), onStorageError func(error)) *Worker {
+	return startWorker(c, strategy, path, onUpdate, onStorageError, nil)
+}
+
+func startWorker(c Provider, strategy, path string, onUpdate func(Unit), onStorageError func(error), onEvent func(Unit, time.Time)) *Worker {
 	ctx, cancel := context.WithCancel(context.Background())
 	preloadCtx, preloadCancel := context.WithTimeout(ctx, startupLimit)
-	w := &Worker{client: c, path: path, onUpdate: onUpdate, onStorageError: onStorageError, ctx: ctx, cancel: cancel, preloadCancel: preloadCancel, readyDone: make(chan struct{}), genDone: make(chan struct{}), sinkDone: make(chan struct{}), wake: make(chan struct{}, 1), sinkWake: make(chan struct{}, 1), readiness: "loading", persisted: make(map[int]uint64), strategy: strategy}
+	w := &Worker{client: c, path: path, onUpdate: onUpdate, onStorageError: onStorageError, onEvent: onEvent, ctx: ctx, cancel: cancel, preloadCancel: preloadCancel, readyDone: make(chan struct{}), genDone: make(chan struct{}), sinkDone: make(chan struct{}), wake: make(chan struct{}, 1), sinkWake: make(chan struct{}, 1), readiness: "loading", persisted: make(map[int]uint64), strategy: strategy}
 	go w.preload(preloadCtx)
 	go w.generate()
 	go w.sink()
@@ -164,7 +177,7 @@ func signal(ch chan struct{}) {
 func (w *Worker) emitLocked(u *Unit) {
 	w.nextSeq++
 	u.Seq = w.nextSeq
-	w.changes = append(w.changes, change{clone(u)})
+	w.changes = append(w.changes, change{clone(u), time.Now()})
 	signal(w.sinkWake)
 }
 func (w *Worker) queueLocked(u *Unit) {
@@ -467,6 +480,9 @@ func (w *Worker) sink() {
 		w.changes = w.changes[1:]
 		current := clone(w.units[ev.snapshot.ID-1])
 		w.mu.Unlock()
+		if w.onEvent != nil {
+			w.onEvent(ev.snapshot, ev.at)
+		}
 		if w.onUpdate != nil {
 			w.onUpdate(current)
 		}
