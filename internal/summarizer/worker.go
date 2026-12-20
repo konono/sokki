@@ -312,14 +312,20 @@ func (w *Worker) runOnce(ctx context.Context, final bool) {
 
 // validate は明らかにおかしい応答を弾く。
 func (w *Worker) validate(snap Snapshot, out Output) error {
+	return CheckOutput(snap.Summary, out, w.cfg.MinShrinkRatio)
+}
+
+// CheckOutput は新しい要約を反映してよいかを確かめる (空、または既存比で
+// minShrinkRatio を下回るほど短いものは反映しない)。再生ツールも同じ規則を使う。
+func CheckOutput(prevSummary string, out Output, minShrinkRatio float64) error {
 	got := strings.TrimSpace(out.Summary)
 	if got == "" {
 		return fmt.Errorf("要約が空です")
 	}
-	if w.cfg.MinShrinkRatio > 0 {
-		old := len([]rune(strings.TrimSpace(snap.Summary)))
+	if minShrinkRatio > 0 {
+		old := len([]rune(strings.TrimSpace(prevSummary)))
 		if old > 0 {
-			limit := int(float64(old) * w.cfg.MinShrinkRatio)
+			limit := int(float64(old) * minShrinkRatio)
 			if len([]rune(got)) < limit {
 				return fmt.Errorf(
 					"要約が大幅に短くなりました (%d → %d 文字)。過去の要点を失う恐れがあるため反映しません",

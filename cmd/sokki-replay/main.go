@@ -5,6 +5,7 @@
 //
 //	sokki-replay inventory -src DIR -out OUT
 //	sokki-replay translate -src DIR -meeting ID -out OUT -provider omlx [-model M] [-base-url URL]
+//	sokki-replay board -src DIR (-meeting ID | -split tune|final) -out OUT -provider omlx [-model M] [-base-url URL]
 package main
 
 import (
@@ -35,6 +36,8 @@ func main() {
 		err = runInventory(os.Args[2:], os.Stdout)
 	case "translate":
 		err = runTranslate(os.Args[2:], os.Stdout)
+	case "board":
+		err = runBoard(os.Args[2:], os.Stdout)
 	case "-h", "--help", "help":
 		usage(os.Stdout)
 		return
@@ -56,6 +59,9 @@ func usage(w io.Writer) {
       OUT/inventory.json に書く。画面には件数だけを出す。
   sokki-replay translate -src DIR -meeting ID -out OUT -provider omlx|ollama [options]
       会議の確定行を保存時の間隔で翻訳ワーカーへ渡し、最初の日本語と完了までの時間を測る。
+  sokki-replay board -src DIR (-meeting ID | -split tune|final) -out OUT -provider omlx|ollama [options]
+      Claude の履歴と同じ区間でローカルの AI に会議ボードを作り直させ、所要時間・失敗・
+      未反映を数える。比較用に左右を伏せた Markdown と、別ファイルの正解を書く。
 
 原本 (-src) は読むだけで、OUT は -src の外に置く。AI はローカルのものだけを使う。
 `)
@@ -187,30 +193,11 @@ func runTranslate(args []string, stdout io.Writer) error {
 	defer stop()
 
 	// sokki の oMLX は 1 回だけ起動し、すべての回で使う (1 回目が初回ロード、以降が常駐後)。
-	url, mdl := *baseURL, *model
-	if *provider == "omlx" && url == "" {
-		env, err := omlx.DefaultEnv()
-		if err == nil {
-			err = env.Check()
-		}
-		if err != nil {
-			return fmt.Errorf("%w\n対処: sokki setup --omlx を実行するか -base-url を指定してください", err)
-		}
-		begin := time.Now()
-		srv, err := env.Start(ctx)
-		if err != nil {
-			return err
-		}
-		defer srv.Close()
-		url = srv.BaseURL
-		if mdl == "" {
-			mdl = omlx.ModelID
-		}
-		fmt.Fprintf(stdout, "oMLX 起動: %.1fs\n", time.Since(begin).Seconds())
+	url, mdl, stopServer, err := localServer(ctx, *provider, *baseURL, *model, stdout)
+	if err != nil {
+		return err
 	}
-	if mdl == "" {
-		return errors.New("-model が必要です")
-	}
+	defer stopServer()
 
 	for i := 1; i <= *runs; i++ {
 		store := filepath.Join(o, fmt.Sprintf("translate-%s-%s-%s-run%d.translation.jsonl", m.ID(), *provider, *strategy, i))
@@ -245,6 +232,38 @@ func runTranslate(args []string, stdout io.Writer) error {
 		fmt.Fprintf(stdout, "  翻訳ログ: %s (訳文一覧: %s)\n", store, strings.TrimSuffix(store, ".translation.jsonl")+".ja.txt")
 	}
 	return nil
+}
+
+// localServer は使うサーバーの URL とモデルを決める。omlx で URL が無ければ、
+// sokki setup --omlx で用意した oMLX を起動する (戻り値の関数で止める)。
+func localServer(ctx context.Context, provider, baseURL, model string, stdout io.Writer) (string, string, func(), error) {
+	url, mdl := baseURL, model
+	stop := func() {}
+	if provider == "omlx" && url == "" {
+		env, err := omlx.DefaultEnv()
+		if err == nil {
+			err = env.Check()
+		}
+		if err != nil {
+			return "", "", stop, fmt.Errorf("%w\n対処: sokki setup --omlx を実行するか -base-url を指定してください", err)
+		}
+		begin := time.Now()
+		srv, err := env.Start(ctx)
+		if err != nil {
+			return "", "", stop, err
+		}
+		stop = srv.Close
+		url = srv.BaseURL
+		if mdl == "" {
+			mdl = omlx.ModelID
+		}
+		fmt.Fprintf(stdout, "oMLX 起動: %.1fs\n", time.Since(begin).Seconds())
+	}
+	if mdl == "" {
+		stop()
+		return "", "", func() {}, errors.New("-model が必要です")
+	}
+	return url, mdl, stop, nil
 }
 
 func writeJSON(path string, v any) error {

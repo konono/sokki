@@ -338,15 +338,15 @@ func (r Report) WriteSummary(w io.Writer) {
 	}
 	usable := 0
 	for _, m := range r.Meetings {
-		if m.boardReplayable() {
+		if m.BoardReplayable() {
 			usable++
 		}
 	}
 	fmt.Fprintf(w, "board replay candidates (complete, history with lines, not edited): %d\n", usable)
 }
 
-// boardReplayable は会議ボードの比較に、同じ区間で再生できる会議かを返す。
-func (m Meeting) boardReplayable() bool {
+// BoardReplayable は会議ボードの比較に、同じ区間で再生できる会議かを返す。
+func (m Meeting) BoardReplayable() bool {
 	if !m.Completed || m.HistoryVersions == 0 || m.Lines == 0 {
 		return false
 	}
