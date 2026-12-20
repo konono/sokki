@@ -1,0 +1,10 @@
+# 会議文字起こし  開始: 2030-01-02 10:00:00
+
+[00:00:01] Let's decide the release date for the demo app.
+[00:00:04] QA found two crash bugs yesterday.
+[00:00:09] We cannot ship on Friday if those are open.
+[00:00:15] Ken will fix both by Wednesday.
+[00:00:20] Then we ship next Monday, April 13th, not Friday.
+[00:00:26] Maria owns the store submission.
+
+# 終了: 2030-01-02 10:00:30  (6 行)
