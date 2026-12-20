@@ -128,6 +128,8 @@ func TestInterimTranslationDroppedWhenFinalIsNoise(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Windows では開いたままのファイルを一時フォルダごと消せないので閉じる。
+	t.Cleanup(func() { _ = writer.Close(time.Now()) })
 	w, err := translation.NewWithOptions(translation.Options{
 		Provider: "omlx", Model: "m", URL: echoOMLX(t), Strategy: translation.StrategyLine,
 		OnInterim: v.InterimTranslation,
