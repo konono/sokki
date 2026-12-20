@@ -110,6 +110,8 @@ type LLMSection struct {
 	Provider  *strValue `yaml:"provider"`
 	Model     *strValue `yaml:"model"`
 	OllamaURL *strValue `yaml:"ollama_url"`
+	// 起動済みの oMLX (OpenAI 互換) の URL。provider: omlx のときだけ使う。
+	BaseURL *strValue `yaml:"base_url"`
 }
 
 // OutputSection は保存の設定。
@@ -307,6 +309,9 @@ func (f *File) validate(path string) error {
 		if err := requireNonBlank(path, "llm.ollama_url", llm.OllamaURL); err != nil {
 			return err
 		}
+		if err := requireNonBlank(path, "llm.base_url", llm.BaseURL); err != nil {
+			return err
+		}
 	}
 	return f.validateCaptureType(path)
 }
@@ -362,6 +367,7 @@ func (f *File) Apply(cfg *Config) {
 	}
 	// この層を重ねる前に翻訳が使っていた provider (層の最後に変化を判定する)。
 	translateBefore := cfg.effectiveTranslateProvider()
+	summaryBefore := cfg.SummaryProvider
 	if c := f.Capture; c != nil {
 		setString(c.Device, &cfg.Device)
 	}
@@ -433,7 +439,9 @@ func (f *File) Apply(cfg *Config) {
 		setString(llm.Provider, &cfg.SummaryProvider)
 		setString(llm.Model, &cfg.SummaryModel)
 		setString(llm.OllamaURL, &cfg.OllamaURL)
+		setString(llm.BaseURL, &cfg.SummaryBaseURL)
 	}
+	cfg.dropInheritedLLMBaseURL(summaryBefore, f.LLM != nil && f.LLM.BaseURL != nil)
 	tr := f.Translation
 	cfg.dropInheritedTranslationLLM(translateBefore, tr != nil && tr.Model != nil, tr != nil && tr.BaseURL != nil)
 }

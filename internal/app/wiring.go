@@ -262,13 +262,19 @@ func startSummarizer(cfg config.Config, lv *live) (*summarizer.Worker, error) {
 		})
 		return nil, nil
 	}
-	if cfg.SummaryProvider == "ollama" {
+	if cfg.SummaryProvider == config.ProviderOllama || cfg.SummaryProvider == config.ProviderOMLX {
 		if len(cfg.SummaryCommand) != 0 {
-			err := fmt.Errorf("summary.provider=ollama と summary.command は同時に指定できません")
+			err := fmt.Errorf("summary.provider=%s と summary.command は同時に指定できません", cfg.SummaryProvider)
 			lv.SetSummaryStatus(func() summarizer.Status { return summarizer.DisabledStatus(err.Error()) })
 			return nil, err
 		}
-		p, err := summarizer.NewOllamaProvider(cfg.SummaryModel, cfg.OllamaURL)
+		var p *summarizer.LocalProvider
+		var err error
+		if cfg.SummaryProvider == config.ProviderOMLX {
+			p, err = summarizer.NewOMLXProvider(cfg.SummaryModel, cfg.SummaryBaseURL)
+		} else {
+			p, err = summarizer.NewOllamaProvider(cfg.SummaryModel, cfg.OllamaURL)
+		}
 		if err != nil {
 			lv.SetSummaryStatus(func() summarizer.Status { return summarizer.DisabledStatus(err.Error()) })
 			return nil, err

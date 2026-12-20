@@ -7,12 +7,12 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"net"
 	"net/http"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
+
+	"github.com/konono/sokki/internal/localhttp"
 )
 
 // openAIClient talks to a local OpenAI-compatible server (oMLX and similar)
@@ -63,29 +63,12 @@ func cleanOutput(s string) string {
 }
 
 // loopbackURL accepts only http://<numeric loopback IP>:<port>[path] without
-// credentials, query or fragment, so transcript text never leaves the machine.
+// credentials, query or fragment, so meeting text never leaves the machine.
 func loopbackURL(rawURL string, allowPath bool) (*url.URL, error) {
-	u, err := url.Parse(strings.TrimSpace(rawURL))
-	if err != nil || u.Scheme != "http" || u.User != nil || u.Host == "" || u.RawQuery != "" || u.Fragment != "" || u.Port() == "" {
-		return nil, fmt.Errorf("翻訳 URL は http://127.0.0.1:PORT 形式で指定してください")
-	}
-	if !allowPath && u.Path != "" {
-		return nil, fmt.Errorf("翻訳 URL にパスは指定できません")
-	}
-	ip := net.ParseIP(u.Hostname())
-	if ip == nil || !ip.IsLoopback() {
-		return nil, fmt.Errorf("翻訳 URL は数値 loopback IP のみ指定できます")
-	}
-	port, portErr := strconv.Atoi(u.Port())
-	if portErr != nil || port < 1 || port > 65535 {
-		return nil, fmt.Errorf("翻訳 URL のポートが不正です")
-	}
-	return u, nil
+	return localhttp.ParseLoopback(rawURL, allowPath, "翻訳 URL")
 }
 
-func localHTTPClient() *http.Client {
-	return &http.Client{Transport: &http.Transport{Proxy: nil}, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
-}
+func localHTTPClient() *http.Client { return localhttp.Client(0) }
 
 func newOpenAIClient(model, baseURL string) (*openAIClient, error) {
 	if strings.TrimSpace(model) == "" {

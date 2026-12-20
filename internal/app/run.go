@@ -51,6 +51,9 @@ func Run(ctx context.Context, cfg config.Config, con *ui.Console) error {
 	if err := cfg.ValidateRecognition(); err != nil {
 		return fail(err)
 	}
+	if err := cfg.ValidateLLM(); err != nil {
+		return fail(err)
+	}
 	if err := cfg.ValidateTranslation(); err != nil {
 		return fail(err)
 	}

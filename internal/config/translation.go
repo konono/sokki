@@ -61,18 +61,25 @@ func (c Config) effectiveTranslateProvider() string {
 // 共通設定と違う provider を指定した場合、共通設定のモデルは引き継がない
 // (Claude のモデル名を Ollama に渡すような取り違えを防ぐ)。
 // URL は translation.base_url が優先。無ければ ollama は共通の Ollama URL、
-// omlx は空 (sokki が管理する oMLX を起動する) を返す。
+// omlx は共通の llm.base_url (共通設定と同じ provider のとき)。それも無ければ空
+// (sokki が管理する oMLX を起動する) を返す。管理 oMLX には翻訳用の固定モデルしか
+// 無いため、そのときは共通設定のモデル (要約用の Qwen4 など) を引き継がない。
 func (c Config) TranslationLLM() (provider, model, url string) {
 	provider = c.effectiveTranslateProvider()
-	switch {
-	case c.TranslateModelSet:
-		model = c.TranslateModel
-	case provider == c.SummaryProvider:
-		model = c.SummaryModel
-	}
 	url = c.TranslateBaseURL
 	if url == "" && provider == ProviderOllama {
 		url = c.OllamaURL
+	}
+	if url == "" && provider == ProviderOMLX && provider == c.SummaryProvider {
+		url = c.SummaryBaseURL
+	}
+	switch {
+	case c.TranslateModelSet:
+		model = c.TranslateModel
+	case provider == ProviderOMLX && url == "":
+		// sokki が管理する oMLX の固定モデルを使う。
+	case provider == c.SummaryProvider:
+		model = c.SummaryModel
 	}
 	return provider, model, url
 }

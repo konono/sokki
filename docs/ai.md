@@ -84,6 +84,41 @@ sokki --backend qwen --final-strategy whole --lang ja --model "" \
 
 要約の時刻・失敗時の挙動・出力ファイルは[自動要約](#自動要約)を参照してください。
 
+<a id="setup-omlx"></a>
+
+## oMLXでローカル要約する準備（任意・評価前）
+
+Apple Silicon の Mac では、OpenAI 互換 API を持つ [oMLX](https://github.com/jundot/omlx) で要約できます。
+**利用者が起動した oMLX サーバーと、そこに置いた要約用モデルを使います。**
+sokki は要約用の oMLX を起動せず、モデルも取得しません。
+`sokki setup --omlx` で用意される oMLX には翻訳用の小さいモデルしか入っていないため、要約には使いません。
+
+要約の品質は、まだ Claude と比べて評価していません。Claude からの切替は明示した場合だけで、既定は Claude のままです。
+
+モデルは `/v1/models` が返す ID をそのまま指定します（oMLX ではモデルディレクトリ下のフォルダ名）。
+`sokki setup --omlx` 済みなら、その oMLX をそのまま自分で起動できます。
+
+```sh
+# 例: 要約用モデルを置いたディレクトリで oMLX を起動する (sokki とは別ターミナル)
+~/.local/share/sokki/omlx/venv/bin/omlx serve --model-dir ~/models/omlx --host 127.0.0.1 --port 8000
+curl --fail --max-time 5 http://127.0.0.1:8000/v1/models   # 使うモデルの id を確認
+```
+
+```sh
+sokki --auto-summary --llm-provider omlx --llm-model MODEL_ID \
+  --llm-base-url http://127.0.0.1:8000/v1
+```
+
+YAML では共通設定の `llm.provider: omlx`、`llm.model: MODEL_ID`、`llm.base_url: http://127.0.0.1:8000/v1` を指定します。
+
+- URL は **数値の loopback IP + HTTP + ポート**（`/v1` までのパス付き）。`localhost`、HTTPS、認証付き URL は使えません。プロキシとリダイレクトは使いません。
+- `llm.base_url` は `omlx` 専用です。Ollama は従来どおり `llm.ollama_url` を使います。`summary.command` との併用はできません。
+- ある層（root・profile・CLI）で共通の provider を変え、その層に `llm.base_url` が無ければ、下の層の URL は引き継ぎません。
+- 翻訳が共通設定に従う場合（`translation.provider` 未指定）は、翻訳も同じサーバーとモデルを使います。翻訳だけ別のモデルにする場合は `translation.provider` / `translation.model` を指定します。`llm.base_url` が無い共通 `omlx` の翻訳は、sokki が起動する翻訳用 oMLX と固定モデルを使い、`llm.model` は引き継ぎません。
+- 要求には思考の無効化（`reasoning_effort: "none"` と `chat_template_kwargs.enable_thinking: false`）、会議ボードの JSON schema（`response_format`）、temperature 0、seed 42、出力上限 4096 token を指定します。
+- 録音開始はモデルのロードを待ちません。1 token だけ生成させる背景準備（最大 120 秒）と、会議中約 4 分ごとの保持更新を行います。要約 HTTP は最大 60 秒です。
+- 準備失敗・応答失敗でも録音は続き、発言は未反映のまま残ります。Claude への自動切替は行いません。終了時にサーバーやモデルを停止しません。
+
 ## AI と連携する（MCP）
 
 会議中に AI へ「今何を話している？」「決まったことと宿題は？」と聞くと、
@@ -200,11 +235,12 @@ GUIから起動するMCPクライアントはターミナルのPATHを引き継�
 | `--summary-provider` | `claude` | 共通 `--llm-provider` の互換別名 |
 | `--summary-model` | Claude CLI の既定 | 共通 `--llm-model` の互換別名。Ollama では必須 |
 | `--summary-ollama-url` | `http://127.0.0.1:11434` | 共通 `--llm-ollama-url` の互換別名 |
+| `--llm-base-url` | 空 | `--llm-provider omlx` で使う起動済み oMLX の URL（[oMLX](#setup-omlx)） |
 
 更新のきっかけは「前回から **90 秒**以上経っていて、確定行が **8 行**以上たまった」とき。
 未処理の発言があれば遅くとも **180 秒**で更新します。ただし最初の要約は、
 予告や挨拶だけで作らないよう確定行を最低 **3 行**待ちます。
-**発言が無い間は要約生成を呼びません。** Ollama を明示選択した場合のみ、
+**発言が無い間は要約生成を呼びません。** Ollama か oMLX を明示選択した場合のみ、
 モデル準備と会議中の保持更新を背景で行います。
 AI は発言ごとに項目を増やすのではなく、同じ話題や繰り返しを統合して
 会議ボード全体を書き直します。

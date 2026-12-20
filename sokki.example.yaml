@@ -143,6 +143,12 @@ summary:
 # 組み込みの profile en (sokki --profile en) は、この組み合わせを Cohere で使う。
 # 既存 Ollama daemon/model は利用者が別途用意する。自動取得しない。
 #
+# 要約を自分で起動した oMLX で試す場合 (Apple Silicon、品質は評価前。sokki は起動・取得しない):
+# llm:
+#   provider: omlx
+#   model: MODEL_ID       # /v1/models の id
+#   base_url: http://127.0.0.1:8000/v1   # omlx 専用。provider を変えた層で省略すると引き継がない
+#
 # 翻訳だけローカル LLM にする場合 (要約は llm の共通設定のまま):
 # translation:
 #   mode: en-ja
