@@ -601,6 +601,7 @@ func registerRecognitionFlags(fs *flag.FlagSet, cfg *config.Config) {
 	fs.StringVar(&cfg.TranslateModel, "translation-model", "", "翻訳だけに使うモデル (omlx は省略時 sokki setup --omlx のモデル)")
 	fs.StringVar(&cfg.TranslateBaseURL, "translation-base-url", "", "翻訳 API の URL (loopback のみ。omlx は省略時 sokki が oMLX を起動)")
 	fs.StringVar(&cfg.TranslateStrategy, "translation-strategy", cfg.TranslateStrategy, "確定原文のまとめ方: pair (2 行まで訳し直す) / line (1 行ずつ訳す)")
+	fs.StringVar(&cfg.TranslatePromptFormat, "translation-prompt-format", "", "翻訳のプロンプト形式: chat (既定) / plamo (起動済みの oMLX で PLaMo Translate を使うとき)")
 	fs.BoolVar(&cfg.TranslateInterim, "translation-interim", cfg.TranslateInterim, "確定前の暫定行も仮に訳して表示する (実験的。line・ローカルの AI・分割画面のとき)")
 	fs.DurationVar(&cfg.SilenceHangover, "silence", cfg.SilenceHangover, "この長さの無音で発話を確定する")
 	fs.DurationVar(&cfg.MaxSegment, "max-segment", cfg.MaxSegment, "1 発話区間の最大長")

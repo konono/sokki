@@ -103,6 +103,8 @@ type TranslationSection struct {
 	BaseURL *strValue `yaml:"base_url"`
 	// 確定原文のまとめ方: pair / line。
 	Strategy *strValue `yaml:"strategy"`
+	// プロンプト形式: chat (既定) / plamo (起動済みの oMLX で PLaMo Translate を使うとき)。
+	PromptFormat *strValue `yaml:"prompt_format"`
 	// 確定前の暫定行も仮に訳して表示するか (実験的機能。既定: false)。
 	Interim *boolValue `yaml:"interim"`
 }
@@ -292,7 +294,7 @@ func (f *File) validate(path string) error {
 		for _, entry := range []struct {
 			key string
 			v   *strValue
-		}{{"translation.provider", tr.Provider}, {"translation.base_url", tr.BaseURL}, {"translation.strategy", tr.Strategy}} {
+		}{{"translation.provider", tr.Provider}, {"translation.base_url", tr.BaseURL}, {"translation.strategy", tr.Strategy}, {"translation.prompt_format", tr.PromptFormat}} {
 			if err := requireNonBlank(path, entry.key, entry.v); err != nil {
 				return err
 			}
@@ -302,6 +304,9 @@ func (f *File) validate(path string) error {
 		}
 		if raw, ok := tr.Strategy.get(); ok && !validTranslateStrategy(strings.TrimSpace(raw)) {
 			return fmt.Errorf("translation.strategy の値が不正です: %q (%s)\n対処: pair / line のいずれかを指定してください", raw, path)
+		}
+		if raw, ok := tr.PromptFormat.get(); ok && !validTranslatePromptFormat(strings.TrimSpace(raw)) {
+			return fmt.Errorf("translation.prompt_format の値が不正です: %q (%s)\n対処: chat / plamo のいずれかを指定してください", raw, path)
 		}
 	}
 	if llm := f.LLM; llm != nil {
@@ -434,6 +439,7 @@ func (f *File) Apply(cfg *Config) {
 		}
 		setString(tr.BaseURL, &cfg.TranslateBaseURL)
 		setString(tr.Strategy, &cfg.TranslateStrategy)
+		setString(tr.PromptFormat, &cfg.TranslatePromptFormat)
 		if v, ok := tr.Interim.get(); ok {
 			cfg.TranslateInterim = v
 		}
@@ -448,7 +454,7 @@ func (f *File) Apply(cfg *Config) {
 	}
 	cfg.dropInheritedLLMBaseURL(summaryBefore, f.LLM != nil && f.LLM.BaseURL != nil)
 	tr := f.Translation
-	cfg.dropInheritedTranslationLLM(translateBefore, tr != nil && tr.Model != nil, tr != nil && tr.BaseURL != nil)
+	cfg.dropInheritedTranslationLLM(translateBefore, tr != nil && tr.Model != nil, tr != nil && tr.BaseURL != nil, tr != nil && tr.PromptFormat != nil)
 }
 
 // setDuration は時間の文字列を反映する (検証は validate 済み)。
@@ -498,7 +504,7 @@ var nonNullKeys = map[string][]string{
 	"capture": {"device", "type"},
 	"transcription": {"language", "backend", "final_strategy", "qwen_python", "qwen_model", "replacements", "dictionaries", "builtin_dictionary",
 		"cohere_python", "cohere_model"},
-	"translation": {"mode", "provider", "model", "base_url", "strategy", "interim"},
+	"translation": {"mode", "provider", "model", "base_url", "strategy", "prompt_format", "interim"},
 	"output":      {"directory"},
 	"summary": {"enabled", "provider", "ollama_url", "min_new_lines",
 		"min_interval", "max_interval", "max_chars"},

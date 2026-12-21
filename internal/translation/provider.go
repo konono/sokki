@@ -13,14 +13,17 @@ type Provider interface {
 	close()
 }
 
-func makeProvider(name, model, url string) (Provider, error) {
+func makeProvider(name, model, url, format string) (Provider, error) {
+	if format != "" && format != FormatChat && name != "omlx" {
+		return nil, fmt.Errorf("翻訳のプロンプト形式 %q は omlx だけで使えます", format)
+	}
 	switch name {
 	case "ollama":
 		return newClient(model, url)
 	case "claude":
 		return newClaude(model)
 	case "omlx":
-		return newOpenAIClient(model, url)
+		return newOpenAIClientFormat(model, url, format)
 	default:
 		return nil, fmt.Errorf("翻訳 provider %q は未対応です", name)
 	}

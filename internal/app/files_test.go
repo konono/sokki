@@ -742,6 +742,25 @@ func TestRecognitionFingerprintCoversRuntime(t *testing.T) {
 	}
 }
 
+// 翻訳のプロンプト形式を変えたら作り直す。既定の chat は追加前の指紋のまま。
+func TestRecognitionFingerprintCoversPromptFormat(t *testing.T) {
+	base := config.Default()
+	base.Language, base.TranslateMode = "en", "en-ja"
+	base.TranslateProvider, base.TranslateBaseURL = config.ProviderOMLX, "http://127.0.0.1:8000/v1"
+	base.TranslateModel, base.TranslateModelSet = "m", true
+	fp := recognitionFingerprint(base, "/m")
+	chat := base
+	chat.TranslatePromptFormat = config.TranslatePromptChat
+	if recognitionFingerprint(chat, "/m") != fp {
+		t.Error("明示した chat で既存の指紋が変わる")
+	}
+	plamo := base
+	plamo.TranslatePromptFormat = config.TranslatePromptPLaMo
+	if recognitionFingerprint(plamo, "/m") == fp {
+		t.Error("プロンプト形式の変更が指紋に入らない")
+	}
+}
+
 // 読み込み中の Ctrl-C で ffmpeg が止められ EOF と失敗が返っても、中断として扱う。
 func TestCancelDuringReadIsInterrupt(t *testing.T) {
 	e := newTestEnv(t)

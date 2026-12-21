@@ -20,7 +20,7 @@ import (
 // (分割画面かどうかは呼び出し側で確かめて、使えなければ nil を渡す)。
 func newTranslator(cfg config.Config, path string, onUpdate func(translation.Unit), onStorageError func(error), onInterim func(translation.InterimResult)) (*translation.Worker, string, error) {
 	provider, model, url := cfg.TranslationLLM()
-	o := translation.Options{Provider: provider, Model: model, URL: url, Strategy: cfg.TranslateStrategy}
+	o := translation.Options{Provider: provider, Model: model, URL: url, Strategy: cfg.TranslateStrategy, PromptFormat: cfg.TranslatePromptFormat}
 	if cfg.TranslateInterim && cfg.InterimTranslationProblem() == "" {
 		o.OnInterim = onInterim
 	}
@@ -45,6 +45,9 @@ func newTranslator(cfg config.Config, path string, onUpdate func(translation.Uni
 		}
 	}
 	label := translatorLabel(provider, o.Model, cfg.TranslateStrategy)
+	if o.PromptFormat == config.TranslatePromptPLaMo {
+		label += " (PLaMo 形式)"
+	}
 	if o.Launch != nil {
 		label += " (sokki が oMLX を起動)"
 	}

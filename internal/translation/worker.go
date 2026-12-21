@@ -59,6 +59,8 @@ type Options struct {
 	Provider, Model, URL string
 	// Strategy is StrategyPair (default) or StrategyLine.
 	Strategy string
+	// PromptFormat is FormatChat (default) or FormatPLaMo (omlx with URL only).
+	PromptFormat string
 	// Launch, if set, starts an OpenAI-compatible server owned by sokki during
 	// the background preload (Provider must be "omlx"; URL is ignored).
 	// Close stops it.
@@ -144,10 +146,13 @@ func NewWithOptions(o Options, path string, onUpdate func(Unit), onStorageError 
 		if strings.TrimSpace(o.Model) == "" {
 			return nil, fmt.Errorf("oMLX 翻訳にはモデル ID が必要です")
 		}
+		if o.PromptFormat != "" && o.PromptFormat != FormatChat {
+			return nil, fmt.Errorf("翻訳のプロンプト形式 %q は起動済みのサーバー (URL 指定) でだけ使えます", o.PromptFormat)
+		}
 		c = &launchProvider{launch: o.Launch, model: strings.TrimSpace(o.Model)}
 	} else {
 		var err error
-		if c, err = makeProvider(o.Provider, o.Model, o.URL); err != nil {
+		if c, err = makeProvider(o.Provider, o.Model, o.URL, o.PromptFormat); err != nil {
 			return nil, err
 		}
 	}

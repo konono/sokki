@@ -254,6 +254,8 @@ func recognitionFingerprint(cfg config.Config, modelPath string) string {
 		TranslateURL                                                string
 		// 既定の pair では空 (追加前に処理したファイルの指紋を変えない)。
 		TranslateStrategy string `json:",omitempty"`
+		// 既定の chat では空 (追加前に処理したファイルの指紋を変えない)。
+		TranslatePromptFormat string `json:",omitempty"`
 	}{
 		Backend: cfg.Backend, Model: modelPath, ModelStamp: pathStamp(modelPath), Language: cfg.Language,
 		FinalStrategy: cfg.FinalStrategy, Prompt: cfg.InitialPrompt, Replacements: cfg.Replacements, Terms: cfg.Terms, Keep: cfg.Keep,
@@ -288,6 +290,9 @@ func recognitionFingerprint(cfg config.Config, modelPath string) string {
 		}
 		if cfg.TranslateStrategy != config.TranslateStrategyPair {
 			v.TranslateStrategy = cfg.TranslateStrategy
+		}
+		if f := cfg.TranslatePromptFormat; f != "" && f != config.TranslatePromptChat {
+			v.TranslatePromptFormat = f
 		}
 	}
 	return hashJSON(v)
