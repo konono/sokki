@@ -83,14 +83,14 @@ func TestInventoryFlagsProblems(t *testing.T) {
 		by[m.ID] = m
 	}
 	a := by["2030-01-02_100000"]
-	if len(a.Issues) != 0 || a.Language != "en" || !a.Renamed || a.HistoryVersions != 2 || a.StateVersion != 2 || a.Provider != "unknown" || !a.boardReplayable() {
+	if len(a.Issues) != 0 || a.Language != "en" || !a.Renamed || a.HistoryVersions != 2 || a.StateVersion != 2 || a.Provider != "unknown" || !a.BoardReplayable() {
 		t.Fatalf("A = %+v", a)
 	}
 	if a.NumericShare <= 0 {
 		t.Fatalf("A numeric share = %v", a.NumericShare)
 	}
 	b := by["2030-01-03_140000"]
-	if b.Language != "ja" || !has(b.Issues, IssueBoardEdited) || !has(b.Issues, IssueIncomplete) || b.boardReplayable() {
+	if b.Language != "ja" || !has(b.Issues, IssueBoardEdited) || !has(b.Issues, IssueIncomplete) || b.BoardReplayable() {
 		t.Fatalf("B = %+v", b)
 	}
 	if c := by["2030-01-04_090000"]; !has(c.Issues, IssueEmpty) {

@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -133,5 +134,159 @@ func TestTranslateWritesLogsToOut(t *testing.T) {
 	matches, _ := filepath.Glob(filepath.Join(out, "*.translation.jsonl.*"))
 	if len(matches) != 0 {
 		t.Fatalf("unexpected files: %v", matches)
+	}
+}
+
+// fakeBoardOMLX answers summary requests with a fixed board (and warm-up with one token).
+func fakeBoardOMLX(t *testing.T) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			MaxTokens int `json:"max_tokens"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		content, finish := "O", "length"
+		if body.MaxTokens != 1 {
+			b, _ := json.Marshal(map[string]string{"title": "架空の定例", "topic": "日程", "summary": "・リリースは金曜に決定"})
+			content, finish = string(b), "stop"
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": content}, "finish_reason": finish}}})
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL + "/v1"
+}
+
+func TestBoardWritesBlindPairAndKey(t *testing.T) {
+	out := t.TempDir()
+	var stdout bytes.Buffer
+	err := runBoard([]string{"-src", fixtures, "-out", out, "-meeting", "2030-01-02_100000",
+		"-provider", "omlx", "-model", "m", "-base-url", fakeBoardOMLX(t)}, &stdout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, pattern := range []string{"board-*.json", "board-pair-*.md", "board-key-*.json"} {
+		matches, _ := filepath.Glob(filepath.Join(out, pattern))
+		if len(matches) == 0 {
+			t.Fatalf("no %s:\n%s", pattern, stdout.String())
+		}
+		fi, _ := os.Stat(matches[0])
+		if fi.Mode().Perm() != 0o600 && runtime.GOOS != "windows" {
+			t.Fatalf("%s mode = %v", matches[0], fi.Mode())
+		}
+	}
+	// stdout has counts only: no meeting title, no board text.
+	for _, leak := range []string{"Fictional", "架空の定例", "金曜"} {
+		if strings.Contains(stdout.String(), leak) {
+			t.Fatalf("stdout leaks %q:\n%s", leak, stdout.String())
+		}
+	}
+	if !strings.Contains(stdout.String(), "mode=history") || !strings.Contains(stdout.String(), "failed=0 unapplied=0") {
+		t.Fatalf("stdout = %s", stdout.String())
+	}
+}
+
+func TestBoardFlags(t *testing.T) {
+	for _, args := range [][]string{
+		{"-src", fixtures, "-out", t.TempDir(), "-provider", "claude", "-meeting", "2030-01-02_100000"},
+		{"-src", fixtures, "-out", t.TempDir()},                                                    // neither -meeting nor -split
+		{"-src", fixtures, "-out", t.TempDir(), "-meeting", "2030-01-02_100000", "-split", "tune"}, // both
+		{"-src", fixtures, "-out", t.TempDir(), "-split", "all"},
+	} {
+		if err := runBoard(args, io.Discard); err == nil {
+			t.Errorf("%v: want error", args)
+		}
+	}
+}
+
+// fakeBoardOMLXFailingFinal answers normally, but fails the final update.
+func fakeBoardOMLXFailingFinal(t *testing.T) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var body struct {
+			MaxTokens int `json:"max_tokens"`
+			Messages  []struct {
+				Content string `json:"content"`
+			} `json:"messages"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&body)
+		if body.MaxTokens != 1 && strings.Contains(body.Messages[0].Content, "最終更新") {
+			http.Error(w, "boom", http.StatusInternalServerError)
+			return
+		}
+		content, finish := "O", "length"
+		if body.MaxTokens != 1 {
+			b, _ := json.Marshal(map[string]string{"title": "架空の定例", "topic": "日程", "summary": "・リリースは金曜に決定"})
+			content, finish = string(b), "stop"
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"choices": []any{map[string]any{"message": map[string]string{"content": content}, "finish_reason": finish}}})
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL + "/v1"
+}
+
+func readKeys(t *testing.T, out string) []boardKey {
+	t.Helper()
+	matches, _ := filepath.Glob(filepath.Join(out, "board-key-*.json"))
+	if len(matches) != 1 {
+		t.Fatalf("keys = %v", matches)
+	}
+	data, err := os.ReadFile(matches[0])
+	if err != nil {
+		t.Fatal(err)
+	}
+	var keys []boardKey
+	if err := json.Unmarshal(data, &keys); err != nil {
+		t.Fatal(err)
+	}
+	return keys
+}
+
+// A failed final update leaves the boards on different ranges: no pair file.
+func TestBoardSkipsPairWhenFinalFails(t *testing.T) {
+	out := t.TempDir()
+	// A successful earlier run into the same -out must not leave its pair behind.
+	if err := runBoard([]string{"-src", fixtures, "-out", out, "-meeting", "2030-01-02_100000",
+		"-provider", "omlx", "-model", "m", "-base-url", fakeBoardOMLX(t)}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := filepath.Glob(filepath.Join(out, "board-pair-*.md")); len(m) != 1 {
+		t.Fatalf("first run pairs = %v", m)
+	}
+	var stdout bytes.Buffer
+	err := runBoard([]string{"-src", fixtures, "-out", out, "-meeting", "2030-01-02_100000",
+		"-provider", "omlx", "-model", "m", "-base-url", fakeBoardOMLXFailingFinal(t)}, &stdout)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := filepath.Glob(filepath.Join(out, "board-pair-*.md")); len(m) != 0 {
+		t.Fatalf("pair written: %v", m)
+	}
+	keys := readKeys(t, out)
+	if keys[0].Comparable || keys[0].Reason == "" || !strings.Contains(stdout.String(), "比較不能") {
+		t.Fatalf("keys = %+v\n%s", keys, stdout.String())
+	}
+}
+
+// A meeting without Claude history has nothing to compare against.
+func TestBoardSkipsPairWithoutHistory(t *testing.T) {
+	src := t.TempDir()
+	name := "2030-01-02_100000_Fictional release review.txt"
+	data, err := os.ReadFile(filepath.Join(fixtures, name))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(src, name), data, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	out := t.TempDir()
+	if err := runBoard([]string{"-src", src, "-out", out, "-meeting", "2030-01-02_100000",
+		"-provider", "omlx", "-model", "m", "-base-url", fakeBoardOMLX(t)}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := filepath.Glob(filepath.Join(out, "board-pair-*.md")); len(m) != 0 {
+		t.Fatalf("pair written: %v", m)
+	}
+	if keys := readKeys(t, out); keys[0].Comparable {
+		t.Fatalf("keys = %+v", keys)
 	}
 }
