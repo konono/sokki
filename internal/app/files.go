@@ -564,7 +564,8 @@ func (r *fileRunner) transcribe(ctx context.Context, path, label, name string) (
 			if worker.Status().FinalProvider != "" {
 				r.con.Info("%s: 最終モデル (%s) で会議全体を読み直しています...", label, worker.Status().FinalProvider)
 			}
-			rewrite := worker.Rewrite(context.Background())
+			// Ctrl-C (ctx の取消) で書き直しも止める。そのファイルは完了扱いにしない。
+			rewrite := worker.Rewrite(ctx)
 			switch {
 			case rewrite == "" && state != summarizer.StateDone:
 				fail("要約を作成できませんでした (%s): %s", state, worker.Status().LastError)

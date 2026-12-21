@@ -351,12 +351,17 @@ summary:
   会議中の AI と最終モデルを同じ oMLX に置く場合は、両方のモデルを同時に読み込めるメモリが要ります。
 - 書き直しは時間がかかります。手元の測定では、Dense 30B（4bit）で
   1000 行を超える会議を読み直すと約 7～8 分かかりました。
+- 書き直しは裏で動かし続けず、前面で終わるまで待ちます。録音の場合、書き直しの前に
+  文字起こしと速報版の保存先を表示し、書き直し中に**もう一度 Ctrl-C** を押すと
+  書き直しだけを中止して、速報版を残してすぐ終了します（`final_rewrite: canceled`）。
+  `sokki transcribe --summary` では、書き直し中の Ctrl-C はほかの処理中と同じく中断で、
+  そのファイルは完了扱いにせず次の実行で作り直します。
 - `provider` を変えた層で `model` / `base_url` / `command` を書かなければ、下の層の値は引き継ぎません。
   `base_url` は ollama / omlx 専用です。`command` は ollama / omlx と併用できません。
 - `summary.final` に `timeout` だけを書くと、最終モデルは使わず、会議中と同じ AI の
   最終要約の上限を変えます（既定 60 秒。ローカルモデルの会議中の更新は従来どおり 60 秒で打ち切ります）。
 - 結果は起動・終了時の表示と `get_status` で確認できます。`summary.final_rewrite`（`done` /
-  `failed` / `timeout`）は録音中も停止後も返します。録音中はこのほか
+  `failed` / `timeout` / `canceled`）は録音中も停止後も返します。録音中はこのほか
   `summary.final_provider`、`summary.final_readiness`（最終モデルの準備状態）、
   `summary.final_rewrite_error` も返します（停止後は記録に残さないため返しません）。
 - 最終モデルを用意できない場合（コマンドが無い、URL の誤りなど）は、自動要約全体を無効にして

@@ -202,3 +202,24 @@ func TestRewriteWaitsForFinalModel(t *testing.T) {
 		t.Errorf("準備が終わらないのに %q", got)
 	}
 }
+
+// 利用者が書き直しを中止したら canceled にし、速報版を残す。
+func TestRewriteCanceled(t *testing.T) {
+	src := &transcriptSource{}
+	src.addLines(3)
+	src.summary, src.applied, src.version = "速報版", 3, 1
+	w := New(src, &fakeProvider{}, testConfig())
+	w.SetFinalProvider(&fakeProvider{delay: 5 * time.Second, out: Output{Summary: "x"}}, time.Minute)
+	ctx, cancel := context.WithCancel(context.Background())
+	go func() { time.Sleep(30 * time.Millisecond); cancel() }()
+	start := time.Now()
+	if got := w.Rewrite(ctx); got != StateCanceled {
+		t.Fatalf("Rewrite = %q", got)
+	}
+	if time.Since(start) > 2*time.Second {
+		t.Error("中止してもすぐ戻らない")
+	}
+	if _, summary, _, version, _ := src.snapshotState(); summary != "速報版" || version != 1 {
+		t.Errorf("中止で速報版を変えた: %q v%d", summary, version)
+	}
+}

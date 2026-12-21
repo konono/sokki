@@ -20,6 +20,8 @@ const (
 	StateDone     State = "done"
 	StatePending  State = "pending"
 	StateTimeout  State = "timeout"
+	// StateCanceled は利用者が最終モデルの書き直しを中止した (会議中の要約を保持)。
+	StateCanceled State = "canceled"
 )
 
 // ErrVersionConflict は公開しようとした版が古い場合に返す。
@@ -526,8 +528,11 @@ func (w *Worker) Rewrite(ctx context.Context) State {
 }
 
 func timeoutState(ctx context.Context) State {
-	if ctx.Err() == context.DeadlineExceeded {
+	switch ctx.Err() {
+	case context.DeadlineExceeded:
 		return StateTimeout
+	case context.Canceled:
+		return StateCanceled
 	}
 	return StateFailed
 }
