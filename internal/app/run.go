@@ -54,6 +54,9 @@ func Run(ctx context.Context, cfg config.Config, con *ui.Console) error {
 	if err := cfg.ValidateLLM(); err != nil {
 		return fail(err)
 	}
+	if err := cfg.ValidateSummaryFinal(); err != nil {
+		return fail(err)
+	}
 	if err := cfg.ValidateTranslation(); err != nil {
 		return fail(err)
 	}
@@ -220,6 +223,23 @@ func Run(ctx context.Context, cfg config.Config, con *ui.Console) error {
 				}
 			}()
 		}
+		if cfg.HasSummaryFinal() {
+			fp, fm, _ := cfg.SummaryFinalLLM()
+			if fp == "" {
+				fp = "command"
+			}
+			con.Info("最終モデル   : %s %s (会議終了時に会議全体を書き直す、上限 %v)", fp, fm, cfg.SummaryFinalLimit())
+			if ready := worker.FinalReadyDone(); ready != nil {
+				go func() {
+					<-ready
+					if st := worker.Status(); st.FinalReadiness == "ready" {
+						con.Info("最終モデル   : ready (%s)", fm)
+					} else {
+						con.Warn("最終モデル   : failed: %s (会議終了時に会議中の要約を保持)", st.FinalReadinessError)
+					}
+				}()
+			}
+		}
 		workerCtx, cancelWorker := context.WithCancel(context.Background())
 		defer cancelWorker()
 		go worker.Run(workerCtx)
@@ -320,14 +340,25 @@ func Run(ctx context.Context, cfg config.Config, con *ui.Console) error {
 		if worker.Status().Readiness == "" || worker.Status().Readiness == "ready" {
 			con.Info("最後の要約を作成しています...")
 		}
+		if st := worker.Status(); st.FinalProvider != "" {
+			con.Info("最終モデル   : %s で会議全体を読み直します (時間がかかることがあります)", st.FinalProvider)
+		}
 		state := worker.Final(context.Background())
 		con.Info("最終要約     : %s", state)
 		if state == "failed" {
 			con.Warn("最終要約理由 : %s (未反映発言を保持)", worker.Status().LastError)
 		}
+		rewrite := worker.Rewrite(context.Background())
+		if rewrite != "" {
+			con.Info("最終モデル   : %s", rewrite)
+			if rewrite != "done" {
+				con.Warn("最終モデル理由: %s (会議中の要約を保持)", worker.Status().RewriteError)
+			}
+		}
 		worker.CloseProvider()
 		if rec != nil {
 			rec.FinalSummary = string(state)
+			rec.FinalRewrite = string(rewrite)
 		}
 	}
 	if translator != nil {

@@ -974,3 +974,47 @@ func TestSymlinkedModelDirectoryUpdateIsRedone(t *testing.T) {
 		t.Fatalf("中のリンク先の更新で作り直さない: rep=%+v err=%v", rep, err)
 	}
 }
+
+// summary.final (最終モデル) を足したり変えたりしたら、要約付きの完了版も作り直す。
+// 最終モデルを使わない設定の指紋は従来と同じ (既存の完了版を作り直さない)。
+func TestSummaryFinalChangeRedoes(t *testing.T) {
+	e := newTestEnv(t)
+	e.media("a.wav", "A")
+	if rep, err := e.run(context.Background(), FileOptions{Summary: true}); err != nil || rep.Done != 1 {
+		t.Fatalf("rep=%+v err=%v", rep, err)
+	}
+	e.cfg.SummaryFinalProvider, e.cfg.SummaryFinalModel = config.ProviderOMLX, "glimmer"
+	e.cfg.SummaryFinalURL = "http://127.0.0.1:8000/v1"
+	if rep, _ := e.run(context.Background(), FileOptions{Summary: true}); rep.Done != 1 {
+		t.Fatalf("最終モデルを足したのに作り直さない: %+v", rep)
+	}
+	if rep, _ := e.run(context.Background(), FileOptions{Summary: true}); rep.Skipped != 1 {
+		t.Fatalf("同じ設定なのに飛ばさない: %+v", rep)
+	}
+	e.cfg.SummaryFinalModel = "other"
+	if rep, _ := e.run(context.Background(), FileOptions{Summary: true}); rep.Done != 1 {
+		t.Fatalf("最終モデルを変えたのに作り直さない: %+v", rep)
+	}
+	e.cfg.SummaryFinalTimeout = 3 * time.Minute
+	if rep, _ := e.run(context.Background(), FileOptions{Summary: true}); rep.Done != 1 {
+		t.Fatalf("最終モデルの上限を変えたのに作り直さない: %+v", rep)
+	}
+}
+
+func TestSummaryFingerprintUnchangedWithoutFinal(t *testing.T) {
+	cfg := config.Default()
+	cfg.SummaryProvider, cfg.SummaryModel, cfg.SummaryBaseURL = config.ProviderOMLX, "qwen", "http://127.0.0.1:8000/v1"
+	legacy := hashJSON(struct {
+		Provider, Model, URL string
+		Command              []string
+		MaxChars             int
+	}{Provider: cfg.SummaryProvider, Model: cfg.SummaryModel, URL: cfg.SummaryBaseURL, MaxChars: cfg.SummaryMaxChars})
+	if got := summaryFingerprint(cfg); got != legacy {
+		t.Error("最終モデルを使わない設定の指紋が変わった (既存の完了版を作り直してしまう)")
+	}
+	// timeout だけ (最終モデルなし) も従来の指紋のまま。
+	cfg.SummaryFinalTimeout = 5 * time.Minute
+	if got := summaryFingerprint(cfg); got != legacy {
+		t.Error("timeout だけで指紋が変わった")
+	}
+}

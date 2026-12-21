@@ -423,6 +423,31 @@ func TestLiveStatusIncludesSummary(t *testing.T) {
 	}
 }
 
+// 最終モデル (summary.final) の状態も IPC の status に載ること。
+func TestLiveStatusIncludesFinalModel(t *testing.T) {
+	lv, _, _ := newTestLive(t)
+	lv.SetSummaryStatus(func() summarizer.Status {
+		return summarizer.Status{
+			Enabled: true, State: summarizer.StateIdle, Provider: "omlx",
+			FinalProvider: "omlx", FinalReadiness: "failed", FinalReadinessError: "準備失敗",
+			RewriteState: summarizer.StateFailed, RewriteError: "壊れた",
+		}
+	})
+	sum := lv.Handle(ipc.Request{Op: ipc.OpStatus}).Summary
+	for k, want := range map[string]string{
+		"final_provider": "omlx", "final_readiness": "failed", "final_readiness_error": "準備失敗",
+		"final_rewrite": "failed", "final_rewrite_error": "壊れた",
+	} {
+		if sum[k] != want {
+			t.Errorf("%s = %v, want %q", k, sum[k], want)
+		}
+	}
+	lv.SetSummaryStatus(func() summarizer.Status { return summarizer.Status{Enabled: true} })
+	if sum := lv.Handle(ipc.Request{Op: ipc.OpStatus}).Summary; sum["final_rewrite"] != nil || sum["final_provider"] != nil {
+		t.Errorf("最終モデルなしで値が出た: %+v", sum)
+	}
+}
+
 // ワーカーと live をつないで、発言から会議ボードが自動更新されること
 // (AI は偽プロバイダー、音声デバイスは不使用)。
 func TestWorkerUpdatesBoardFromLines(t *testing.T) {

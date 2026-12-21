@@ -124,6 +124,15 @@ type Config struct {
 	SummaryMinWait  time.Duration
 	SummaryMaxWait  time.Duration
 	SummaryMaxChars int
+	// 会議終了時だけに使う要約 (summary.final)。SummaryFinalProvider か
+	// SummaryFinalCommand があれば、会議終了時に会議全体を読み直して書き直す。
+	SummaryFinalProvider string
+	SummaryFinalModel    string
+	// SummaryFinalURL は ollama / omlx の URL (summary.final.base_url)。
+	SummaryFinalURL     string
+	SummaryFinalCommand []string
+	// SummaryFinalTimeout は最終要約 1 回の上限 (0 なら既定)。
+	SummaryFinalTimeout time.Duration
 
 	// Optional English-to-Japanese live translation. Empty means disabled.
 	TranslateMode string

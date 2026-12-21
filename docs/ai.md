@@ -307,6 +307,61 @@ Ollama の背景準備または保持更新が失敗した場合は、自動再�
 `stop_session` は保存完了時点で応答し、最終要約の結果は `get_status` の
 `summary.final_state` に出ます。
 
+<a id="summary-final"></a>
+
+### 会議終了時だけ別の AI で仕上げる（速報版と完成版）
+
+会議中は速いモデルで会議ボードを更新し（速報版）、会議終了時だけ別の AI に
+**会議全体を読み直させて**会議ボードを書き直せます（完成版）。
+`summary.final` を書かなければ従来どおりで、会議中と同じ AI が最終要約まで行います
+（Claude だけで使う場合も変わりません）。
+
+```yaml
+summary:
+  enabled: true
+  final:                      # 会議終了時 (完成版)
+    provider: omlx            # claude / ollama / omlx (任意のコマンドは command)
+    model: Muse-Glimmer-1.5-30B-MLX-4bit
+    # base_url: http://127.0.0.1:8000/v1   # 省略時: 同じ omlx なら llm.base_url
+    timeout: 10m              # 書き直し 1 回の上限 (既定 10m)
+llm:                          # 会議中 (速報版): 速いローカルモデル
+  provider: omlx
+  model: Qwen4-35B-A3B-4bit
+  base_url: http://127.0.0.1:8000/v1
+```
+
+完成版に Claude を使う例（会議中はローカル、最後だけ Claude）:
+
+```yaml
+summary:
+  enabled: true
+  final:
+    provider: claude
+    # model: ""               # 省略時は Claude CLI の既定
+    timeout: 5m
+```
+
+- 録音を止めると、まず会議中の AI で通常の最終要約を行い（速報版を最新にする）、
+  続けて最終モデルが会議全体の発言を読み直して会議ボード全体を書き直します。
+- 書き直しに失敗・タイムアウトしても会議ボードは速報版のまま残ります。成功した場合も、
+  速報版は会議ボードの履歴（`.history.md`）に残ります。
+  会議全体からの書き直しなので、速報版より短くなっても反映します。
+- ローカルの最終モデル（ollama / omlx）は、録音開始時から背景で準備と保持更新を行います。
+  終了時に準備が終わっていなければ、`timeout` の範囲で待ちます。
+  会議中の AI と最終モデルを同じ oMLX に置く場合は、両方のモデルを同時に読み込めるメモリが要ります。
+- 書き直しは時間がかかります。手元の測定では、Dense 30B（4bit）で
+  1000 行を超える会議を読み直すと約 7～8 分かかりました。
+- `provider` を変えた層で `model` / `base_url` / `command` を書かなければ、下の層の値は引き継ぎません。
+  `base_url` は ollama / omlx 専用です。`command` は ollama / omlx と併用できません。
+- `summary.final` に `timeout` だけを書くと、最終モデルは使わず、会議中と同じ AI の
+  最終要約の上限を変えます（既定 60 秒。ローカルモデルの会議中の更新は従来どおり 60 秒で打ち切ります）。
+- 結果は起動・終了時の表示と `get_status` で確認できます。`summary.final_rewrite`（`done` /
+  `failed` / `timeout`）は録音中も停止後も返します。録音中はこのほか
+  `summary.final_provider`、`summary.final_readiness`（最終モデルの準備状態）、
+  `summary.final_rewrite_error` も返します（停止後は記録に残さないため返しません）。
+- 最終モデルを用意できない場合（コマンドが無い、URL の誤りなど）は、自動要約全体を無効にして
+  録音を続けます（完成版を作るつもりで速報版だけになるのを防ぐため）。
+
 ### 保存されるファイル
 
 文字起こしに加え、要約が反映されると次の関連ファイルが作られます。

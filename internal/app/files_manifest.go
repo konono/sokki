@@ -300,16 +300,28 @@ func recognitionFingerprint(cfg config.Config, modelPath string) string {
 
 // summaryFingerprint は要約の結果に効く設定のハッシュ。
 func summaryFingerprint(cfg config.Config) string {
+	// Final は最終モデル (summary.final) を使うときだけ入れる。使わない設定の
+	// 指紋は従来と同じに保ち、既存の処理済みファイルを作り直さない。
+	type finalFP struct {
+		Provider, Model, URL string
+		Command              []string
+		Timeout              time.Duration
+	}
 	v := struct {
 		Provider, Model, URL string
 		Command              []string
 		MaxChars             int
+		Final                *finalFP `json:",omitempty"`
 	}{Provider: cfg.SummaryProvider, Model: cfg.SummaryModel, Command: cfg.SummaryCommand, MaxChars: cfg.SummaryMaxChars}
 	switch cfg.SummaryProvider {
 	case config.ProviderOllama:
 		v.URL = cfg.OllamaURL
 	case config.ProviderOMLX:
 		v.URL = cfg.SummaryBaseURL
+	}
+	if cfg.HasSummaryFinal() {
+		provider, model, url := cfg.SummaryFinalLLM()
+		v.Final = &finalFP{Provider: provider, Model: model, URL: url, Command: cfg.SummaryFinalCommand, Timeout: cfg.SummaryFinalLimit()}
 	}
 	return hashJSON(v)
 }
