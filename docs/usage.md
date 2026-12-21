@@ -241,6 +241,27 @@ translation:
 - `strategy: line` は確定行ごとに 1 つの訳を作り、次の行が来ても前の訳を消しません。直前の最大 2 行は文脈としてだけ渡します。既定の `pair` は従来どおりです（下記）。
 - `translation.provider` を共通設定と違う AI にした場合、`llm.model` は翻訳に引き継ぎません。`provider: ollama` なら `translation.model` が必要です。
 
+<a id="translation-plamo"></a>
+
+#### PLaMo Translate を自分の oMLX で使う
+
+翻訳専用モデル [PLaMo 3 Translate](https://huggingface.co/pfnet/plamo-3-translate-2b-MLX-4bit)（Preferred Networks）は独自のプロンプト形式を使い、system プロンプトを受け付けません。`translation.prompt_format: plamo` にすると、sokki はその形式で `/v1/completions` に送ります。
+
+```yaml
+translation:
+  mode: en-ja
+  provider: omlx
+  strategy: line
+  base_url: http://127.0.0.1:8000/v1   # PLaMo を載せた、自分で起動した oMLX
+  model: plamo-3-translate-2b-MLX-4bit  # /v1/models の id
+  prompt_format: plamo                  # CLI は --translation-prompt-format plamo
+```
+
+- **sokki は PLaMo を取得・同梱・起動しません。** モデルは各自で Hugging Face から取得し、[PLaMo Community License](https://plamo.preferredai.jp/info/plamo-community-license-ja) に従って使ってください。個人・非商用の利用は無料です。業務での利用（組織内部での利用を含む）には、PFN への登録、または売上規模によっては別途の契約が必要です。
+- `prompt_format: plamo` は `provider: omlx` と `base_url` を書いたときだけ使えます（`sokki setup --omlx` で用意する oMLX は Gemma 専用です）。
+- PLaMo の読み込みには、oMLX のモデル設定で `trust_remote_code` を有効にし、oMLX と同じ Python 環境に `numba` を入れる必要があります。`trust_remote_code` はモデルに同梱された Python コードを実行するので、使う版のコードを確認してからにしてください。
+- 既定の `chat` は従来どおり、共通の system プロンプトで `/v1/chat/completions` に送ります。`translation.provider` を変えた層で `prompt_format` を書かなければ、下の層の値は引き継ぎません。
+
 <a id="translation-interim"></a>
 
 ##### 確定前の暫定行も仮に訳す（実験的、既定は無効）

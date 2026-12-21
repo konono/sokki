@@ -20,6 +20,7 @@ func translationFlagSet(defaults Config) (*flag.FlagSet, *Config) {
 	fs.StringVar(&cfg.TranslateModel, "translation-model", "", "")
 	fs.StringVar(&cfg.TranslateBaseURL, "translation-base-url", "", "")
 	fs.StringVar(&cfg.TranslateStrategy, "translation-strategy", cfg.TranslateStrategy, "")
+	fs.StringVar(&cfg.TranslatePromptFormat, "translation-prompt-format", "", "")
 	fs.BoolVar(&cfg.TranslateInterim, "translation-interim", cfg.TranslateInterim, "")
 	return fs, &cfg
 }
@@ -138,6 +139,8 @@ func TestTranslationYAMLValidation(t *testing.T) {
 		"translation:\n  provider:\n",
 		"translation:\n  interim: maybe\n",
 		"translation:\n  interim:\n",
+		"translation:\n  prompt_format: gemma\n",
+		"translation:\n  prompt_format: \"\"\n",
 	} {
 		if _, err := Load(writeConfig(t, body), true); err == nil {
 			t.Errorf("%q: want error", body)
@@ -236,6 +239,18 @@ func TestValidateTranslationProviders(t *testing.T) {
 			c.TranslateProvider = ProviderOMLX
 		}, ""},
 		{"unknown common provider", func(c *Config) { c.SummaryProvider = "gemini" }, "translation.provider"},
+		{"plamo on running omlx", func(c *Config) {
+			c.TranslateProvider, c.TranslateBaseURL, c.TranslateModel, c.TranslateModelSet = ProviderOMLX, DefaultOMLXBaseURL, "plamo", true
+			c.TranslatePromptFormat = TranslatePromptPLaMo
+		}, ""},
+		{"plamo needs base_url (sokki never fetches PLaMo)", func(c *Config) {
+			c.TranslateProvider, c.TranslatePromptFormat = ProviderOMLX, TranslatePromptPLaMo
+		}, "prompt_format: plamo"},
+		{"plamo only with omlx", func(c *Config) {
+			c.TranslateProvider, c.TranslateModel, c.TranslateModelSet = ProviderOllama, "m", true
+			c.TranslatePromptFormat = TranslatePromptPLaMo
+		}, "prompt_format: plamo"},
+		{"unknown prompt format", func(c *Config) { c.TranslatePromptFormat = "gemma" }, "プロンプト形式"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -261,5 +276,23 @@ func TestCommonProviderChangeDoesNotLeakModelIntoValidation(t *testing.T) {
 	cfg := resolveTranslation(t, nil, "transcription:\n  language: en\nllm:\n  provider: claude\ntranslation:\n  mode: en-ja\n  model: opus\nprofile:\n  p:\n    llm:\n      provider: ollama\n", "p")
 	if err := cfg.ValidateTranslation(); err == nil || !strings.Contains(err.Error(), "モデルが必要") {
 		t.Fatalf("err = %v", err)
+	}
+}
+
+// The prompt format belongs to the model: a layer that switches the provider
+// without naming a format must not inherit PLaMo's format, and the CLI can set it.
+func TestTranslationPromptFormatResolution(t *testing.T) {
+	yaml := "transcription:\n  language: en\ntranslation:\n  mode: en-ja\n  provider: omlx\n  model: plamo\n  base_url: http://127.0.0.1:18731/v1\n  prompt_format: plamo\nprofile:\n  o:\n    translation:\n      provider: ollama\n      model: m\n"
+	if cfg := resolveTranslation(t, nil, yaml, ""); cfg.TranslatePromptFormat != TranslatePromptPLaMo {
+		t.Fatalf("format = %q", cfg.TranslatePromptFormat)
+	} else if err := cfg.ValidateTranslation(); err != nil {
+		t.Fatal(err)
+	}
+	if cfg := resolveTranslation(t, nil, yaml, "o"); cfg.TranslatePromptFormat != "" {
+		t.Fatalf("profile switching provider inherited format %q", cfg.TranslatePromptFormat)
+	}
+	cfg := resolveTranslation(t, []string{"--translation-prompt-format", "chat"}, yaml, "")
+	if cfg.TranslatePromptFormat != TranslatePromptChat {
+		t.Fatalf("cli format = %q", cfg.TranslatePromptFormat)
 	}
 }

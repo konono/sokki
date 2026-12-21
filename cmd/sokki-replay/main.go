@@ -154,6 +154,7 @@ func runTranslate(args []string, stdout io.Writer) error {
 	model := fs.String("model", "", "モデル (omlx で -base-url なしなら sokki setup --omlx のモデル)")
 	baseURL := fs.String("base-url", "", "起動済みサーバーの URL (omlx で省略すると sokki の oMLX を起動)")
 	strategy := fs.String("strategy", "line", "pair / line")
+	promptFormat := fs.String("prompt-format", "chat", "プロンプト形式: chat / plamo (plamo は -provider omlx と -base-url が必要)")
 	speed := fs.Float64("speed", 1, "保存時刻の間隔を何倍速で再生するか (0 以下なら -interval)")
 	interval := fs.Duration("interval", 2*time.Second, "-speed を使わないときの到着間隔")
 	limit := fs.Int("limit", 0, "先頭から何行だけ使うか (0 は全部)")
@@ -166,6 +167,15 @@ func runTranslate(args []string, stdout io.Writer) error {
 	}
 	if *provider == "ollama" && *baseURL == "" {
 		*baseURL = "http://127.0.0.1:11434"
+	}
+	switch *promptFormat {
+	case "chat":
+	case "plamo":
+		if *provider != "omlx" || *baseURL == "" || *model == "" {
+			return fmt.Errorf("-prompt-format plamo は、PLaMo Translate を載せた起動済みの oMLX を -provider omlx -base-url -model で指定したときだけ使えます")
+		}
+	default:
+		return fmt.Errorf("-prompt-format %q は未対応です (chat / plamo)", *promptFormat)
 	}
 	s, o, err := outsideSource(*src, *out)
 	if err != nil {
@@ -207,7 +217,7 @@ func runTranslate(args []string, stdout io.Writer) error {
 	for i := 1; i <= *runs; i++ {
 		store := filepath.Join(o, fmt.Sprintf("translate-%s-%s-%s-run%d.translation.jsonl", m.ID(), *provider, *strategy, i))
 		run, err := replay.ReplayTranslation(ctx, lines, replay.TranslateOptions{
-			Provider: *provider, Model: mdl, URL: url, Strategy: *strategy,
+			Provider: *provider, Model: mdl, URL: url, Strategy: *strategy, PromptFormat: *promptFormat,
 			Speed: *speed, Interval: *interval, StorePath: store,
 		})
 		if err != nil {
