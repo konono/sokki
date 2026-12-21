@@ -237,6 +237,7 @@ translation:
 ```
 
 - `base_url` を書かなければ、sokki が用意した oMLX を空いている loopback のポートで起動し、録音の終了時に止めます。起動とモデルの読み込みは録音を始めた後に背景で行い、その間の原文は保存を続けます。
+- sokki が起動する oMLX の prefix キャッシュ（会議の入力から作る KV キャッシュ）は、起動ごとに `~/.local/share/sokki/omlx/home/session-cache/` の下へ別々に置き、上限は 4GB です。止めたときに消し、異常終了で残ったものは次回以降の起動時に（起動した sokki が動いていなければ）消します。oMLX の既定（ディスクの空きの半分まで使う）では数十 GB 溜まることがあるためです。以前の版が使っていた `home/cache` は `sokki setup --omlx` で消えます（録音していないときに手で消してもかまいません）。自分で起動した oMLX では sokki はキャッシュに触れないので、`omlx serve --paged-ssd-cache-max-size 4GB` のように上限を付けることをおすすめします。
 - 自分で常駐させた oMLX（`omlx serve` や Mac アプリ）を使う場合は、`base_url: http://127.0.0.1:8000/v1` と `model:`（`/v1/models` の `id`）を書きます。sokki は起動も停止もしません。
 - `strategy: line` は確定行ごとに 1 つの訳を作り、次の行が来ても前の訳を消しません。直前の最大 2 行は文脈としてだけ渡します。既定の `pair` は従来どおりです（下記）。
 - `translation.provider` を共通設定と違う AI にした場合、`llm.model` は翻訳に引き継ぎません。`provider: ollama` なら `translation.model` が必要です。

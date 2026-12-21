@@ -25,6 +25,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/konono/sokki/internal/proc"
@@ -149,6 +150,10 @@ func (e Env) Setup(ctx context.Context, out io.Writer) error {
 	}
 	// 記録は最後に書くので、記録が有効なら環境は完全。依存を入れ直すときは venv を作り直す。
 	_ = os.Remove(filepath.Join(e.Dir, markerName))
+	// venv を作り直す以上サーバーは止まっている前提なので、旧版の共有キャッシュもここで消す。
+	if e.removeLegacyCache() {
+		fmt.Fprintf(out, "旧版の oMLX キャッシュを削除しました: %s\n", e.legacyCache())
+	}
 	if err := os.RemoveAll(e.venv()); err != nil {
 		return err
 	}
@@ -227,11 +232,13 @@ func run(ctx context.Context, out io.Writer, name string, args ...string) error 
 type Server struct {
 	// BaseURL は OpenAI 互換 API の base URL (例: http://127.0.0.1:53012/v1)。
 	BaseURL string
-	cmd     *exec.Cmd
-	stop    context.CancelFunc
-	errMu   sync.Mutex
-	errBuf  strings.Builder
-	once    sync.Once
+	// cacheDir はこのサーバーだけが使う prefix キャッシュの置き場所 (Close で消す)。
+	cacheDir string
+	cmd      *exec.Cmd
+	stop     context.CancelFunc
+	errMu    sync.Mutex
+	errBuf   strings.Builder
+	once     sync.Once
 }
 
 // startTimeout は oMLX の起動 (Python と MLX の読み込み) を待つ上限。モデルは最初の要求で読む。
@@ -251,19 +258,27 @@ func (e Env) Start(ctx context.Context) (*Server, error) {
 		return nil, err
 	}
 	// サーバーの寿命は呼び出し側の ctx から切り離し、Close で止める (終了時の翻訳を待てるように)。
+	e.cleanCaches()
+	cacheDir := filepath.Join(e.sessionCaches(), fmt.Sprintf("%d-%d", os.Getpid(), port))
+	if err := os.MkdirAll(cacheDir, 0o700); err != nil {
+		return nil, err
+	}
 	procCtx, stop := context.WithCancel(context.Background())
 	cmd := proc.Command(procCtx, e.Bin(), "serve",
 		"--base-path", e.Home(),
 		"--model-dir", e.Models(),
 		"--host", "127.0.0.1",
 		"--port", strconv.Itoa(port),
-		"--log-level", "warning")
+		"--log-level", "warning",
+		"--paged-ssd-cache-dir", cacheDir,
+		"--paged-ssd-cache-max-size", CacheMaxSize)
 	cmd.Env = append(os.Environ(), "HF_HUB_DISABLE_TELEMETRY=1", "HF_HUB_OFFLINE=1", "PYTHONUTF8=1")
-	s := &Server{BaseURL: fmt.Sprintf("http://127.0.0.1:%d/v1", port), cmd: cmd, stop: stop}
+	s := &Server{BaseURL: fmt.Sprintf("http://127.0.0.1:%d/v1", port), cacheDir: cacheDir, cmd: cmd, stop: stop}
 	cmd.Stdout = io.Discard
 	cmd.Stderr = (*serverLog)(s)
 	if err := cmd.Start(); err != nil {
 		stop()
+		_ = os.RemoveAll(cacheDir)
 		return nil, fmt.Errorf("oMLX を起動できません: %w\n対処: sokki setup --omlx を実行してください", err)
 	}
 	exited := make(chan struct{})
@@ -376,6 +391,10 @@ func (s *Server) Close() {
 	s.once.Do(func() {
 		proc.Terminate(s.cmd)
 		s.stop()
+		// 会議の内容から作った KV キャッシュを残さない (サーバーは止まっている)。
+		if s.cacheDir != "" {
+			_ = os.RemoveAll(s.cacheDir)
+		}
 	})
 }
 
@@ -386,4 +405,56 @@ func freePort() (int, error) {
 	}
 	defer l.Close()
 	return l.Addr().(*net.TCPAddr).Port, nil
+}
+
+// CacheMaxSize は 1 つのサーバーの prefix キャッシュ (SSD) の上限。
+// oMLX の既定 ("auto") はディスクの空きの半分まで使うため、必ず指定する。
+// 同じ会議の中で繰り返す system プロンプトや、伸びていく要約の入力の再計算を省く。
+const CacheMaxSize = "4GB"
+
+// sessionCaches はサーバーごとのキャッシュ置き場の親。名前は "<sokki の pid>-<port>"。
+func (e Env) sessionCaches() string { return filepath.Join(e.Home(), "session-cache") }
+
+// legacyCache は oMLX の既定のキャッシュ置き場。キャッシュをサーバーごとに置く前の
+// 版の sokki が、上限なし (ディスクの空きの半分まで) で使っていた。
+func (e Env) legacyCache() string { return filepath.Join(e.Home(), "cache") }
+
+// removeLegacyCache は旧版のキャッシュを消し、あったかを返す。旧版の sokki が
+// 同じ oMLX を動かしている間は使われているので、起動時には消さず Setup だけで消す。
+func (e Env) removeLegacyCache() bool {
+	if _, err := os.Stat(e.legacyCache()); err != nil {
+		return false
+	}
+	return os.RemoveAll(e.legacyCache()) == nil
+}
+
+// cleanCaches は前の実行が残したサーバーごとのキャッシュを消す: 起動した sokki が
+// もう動いていない置き場 (異常終了などで残ったもの)。動いている sokki (自分を含む) の
+// 置き場には触れない。pid が再利用されていれば、その置き場は次の機会まで残る。
+func (e Env) cleanCaches() {
+	entries, err := os.ReadDir(e.sessionCaches())
+	if err != nil {
+		return
+	}
+	for _, ent := range entries {
+		pidPart, _, _ := strings.Cut(ent.Name(), "-")
+		// 自分 (並べて起動したサーバーはそれぞれの Close で消す) や、動いている別の sokki のもの。
+		if pid, err := strconv.Atoi(pidPart); err == nil && (pid == os.Getpid() || processAlive(pid)) {
+			continue
+		}
+		_ = os.RemoveAll(filepath.Join(e.sessionCaches(), ent.Name()))
+	}
+}
+
+// processAlive は pid のプロセスが存在するかを返す (oMLX は macOS 専用)。
+func processAlive(pid int) bool {
+	if pid <= 0 {
+		return false
+	}
+	p, err := os.FindProcess(pid)
+	if err != nil {
+		return false
+	}
+	err = p.Signal(syscall.Signal(0))
+	return err == nil || errors.Is(err, syscall.EPERM)
 }
