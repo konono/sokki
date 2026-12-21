@@ -19,7 +19,9 @@ type TranslateOptions struct {
 	Model    string
 	URL      string
 	Strategy string // pair / line
-	Launch   translation.LaunchFunc
+	// PromptFormat は chat (既定) / plamo (起動済みのサーバーで PLaMo Translate を使うとき)。
+	PromptFormat string
+	Launch       translation.LaunchFunc
 
 	// Speed は保存時刻の間隔を何倍速で再生するか。0 以下なら Interval を使う。
 	Speed float64
@@ -136,7 +138,7 @@ func ReplayTranslation(ctx context.Context, lines []Line, o TranslateOptions) (T
 		}
 	}
 	w, err := translation.NewWithOptions(translation.Options{
-		Provider: o.Provider, Model: o.Model, URL: o.URL, Strategy: o.Strategy, Launch: o.Launch,
+		Provider: o.Provider, Model: o.Model, URL: o.URL, Strategy: o.Strategy, PromptFormat: o.PromptFormat, Launch: o.Launch,
 		OnEvent: onEvent,
 	}, root+".txt", nil, func(error) {}) // Worker は .txt を外して .translation.jsonl / .ja.txt を作る
 	if err != nil {

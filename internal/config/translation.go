@@ -47,6 +47,19 @@ func (c Config) InterimTranslationProblem() string {
 	return ""
 }
 
+// 翻訳のプロンプト形式。
+const (
+	// TranslatePromptChat は共通の system プロンプトで /chat/completions に送る (既定)。
+	TranslatePromptChat = "chat"
+	// TranslatePromptPLaMo は PLaMo Translate 用の形式で /completions に送る。
+	// sokki は PLaMo を取得・同梱しない (各自のサーバーで PLaMo Community License のもとで使う)。
+	TranslatePromptPLaMo = "plamo"
+)
+
+func validTranslatePromptFormat(f string) bool {
+	return f == "" || f == TranslatePromptChat || f == TranslatePromptPLaMo
+}
+
 func validTranslateStrategy(s string) bool {
 	return s == TranslateStrategyPair || s == TranslateStrategyLine
 }
@@ -55,7 +68,8 @@ func validTranslateStrategy(s string) bool {
 // その層で翻訳に使う provider が変わった (translation.provider でも、それに従う共通の
 // llm.provider / summary.provider でも) のに、同じ層で translation.model / base_url を
 // 指定していなければ、下の層のモデル・URL は別の provider 向けなので引き継がない。
-func (c *Config) dropInheritedTranslationLLM(before string, modelInLayer, urlInLayer bool) {
+// プロンプト形式もモデルに合わせたものなので、同じ層で指定していなければ引き継がない。
+func (c *Config) dropInheritedTranslationLLM(before string, modelInLayer, urlInLayer, formatInLayer bool) {
 	if c.effectiveTranslateProvider() == before {
 		return
 	}
@@ -64,6 +78,9 @@ func (c *Config) dropInheritedTranslationLLM(before string, modelInLayer, urlInL
 	}
 	if !urlInLayer {
 		c.TranslateBaseURL = ""
+	}
+	if !formatInLayer {
+		c.TranslatePromptFormat = ""
 	}
 }
 
@@ -129,6 +146,12 @@ func (c Config) ValidateTranslation() error {
 	}
 	if provider == ProviderOMLX && strings.TrimSpace(model) == "" && url != "" {
 		return fmt.Errorf("起動済みの oMLX (translation.base_url) を使う場合はモデル ID が必要です (translation.model か --translation-model で指定。/v1/models の id)")
+	}
+	if !validTranslatePromptFormat(c.TranslatePromptFormat) {
+		return fmt.Errorf("翻訳のプロンプト形式 %q は未対応です (chat / plamo)", c.TranslatePromptFormat)
+	}
+	if c.TranslatePromptFormat == TranslatePromptPLaMo && (provider != ProviderOMLX || url == "") {
+		return fmt.Errorf("translation.prompt_format: plamo は、PLaMo Translate を載せた起動済みの oMLX を translation.provider: omlx と translation.base_url で指定したときだけ使えます (sokki は PLaMo を取得しません)")
 	}
 	if provider == ProviderClaude && url != "" {
 		return fmt.Errorf("translation.base_url は claude では使えません (ollama / omlx のみ)")

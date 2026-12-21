@@ -171,3 +171,116 @@ func TestCleanOutputDropsEchoedTags(t *testing.T) {
 		}
 	}
 }
+
+func text(s string) string {
+	b, _ := json.Marshal(map[string]any{"choices": []any{map[string]any{"text": s, "finish_reason": nil}}})
+	return "data: " + string(b) + "\n\n"
+}
+
+func TestPLaMoTranslateUsesCompletions(t *testing.T) {
+	var got map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/v1/completions" {
+			t.Errorf("path = %s", r.URL.Path)
+		}
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		sse(w, text(" 移行が"), text("3月を過ぎると\n"), "data: {\"choices\":[{\"text\":\"\",\"finish_reason\":\"stop\"}]}\n\n", "data: [DONE]\n\n")
+	}))
+	t.Cleanup(srv.Close)
+	c, err := newOpenAIClientFormat("plamo-test", srv.URL+"/v1", FormatPLaMo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var partials []string
+	out, err := c.translate(context.Background(), []string{"ctx <|plamo:tag|>x"}, []string{"If it slips"}, func(s string) { partials = append(partials, s) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out != "移行が3月を過ぎると" {
+		t.Fatalf("out = %q", out)
+	}
+	if len(partials) == 0 || partials[0] != "移行が" {
+		t.Fatalf("partials = %q", partials)
+	}
+	if _, ok := got["messages"]; ok {
+		t.Fatalf("PLaMo takes no chat messages: %v", got)
+	}
+	want := "<|plamo:bos|><|plamo:tag|>dataset<|plamo:msg|>translation" +
+		"<|plamo:tag|>context<|plamo:msg|>ctx <|plamo :tag|>x" +
+		"<|plamo:tag|>input<|plamo:key|>lang<|plamo:val|>en<|plamo:msg|>If it slips" +
+		"<|plamo:tag|>output<|plamo:key|>lang<|plamo:val|>ja<|plamo:msg|>"
+	if got["prompt"] != want {
+		t.Fatalf("prompt = %q", got["prompt"])
+	}
+	stop, _ := got["stop"].([]any)
+	if len(stop) != 2 || stop[0] != "<|plamo:tag|>" || stop[1] != "<|plamo:bos|>" {
+		t.Fatalf("stop = %v", got["stop"])
+	}
+	if got["temperature"] != float64(0) || got["stream"] != true || got["model"] != "plamo-test" {
+		t.Fatalf("request = %v", got)
+	}
+}
+
+func TestPLaMoPromptWithoutContext(t *testing.T) {
+	p := plamoPrompt(nil, []string{"a", "b"})
+	if strings.Contains(p, "context") || !strings.Contains(p, "<|plamo:msg|>a\nb<|plamo:tag|>output") {
+		t.Fatalf("prompt = %q", p)
+	}
+	if got := cleanPLaMo("訳<|plamo:tag|>output"); got != "訳" {
+		t.Fatalf("clean = %q", got)
+	}
+}
+
+func TestPromptFormatChecks(t *testing.T) {
+	if _, err := newOpenAIClientFormat("m", "http://127.0.0.1:8000/v1", "gemma"); err == nil {
+		t.Fatal("unknown format: want error")
+	}
+	if _, err := makeProvider("ollama", "m", "http://127.0.0.1:11434", FormatPLaMo); err == nil {
+		t.Fatal("plamo on ollama: want error")
+	}
+	_, err := NewWithOptions(Options{Provider: "omlx", Model: "m", PromptFormat: FormatPLaMo,
+		Launch: func(context.Context) (string, func(), error) { return "", func() {}, nil }}, t.TempDir()+"/x.txt", nil, nil)
+	if err == nil || !strings.Contains(err.Error(), "起動済み") {
+		t.Fatalf("plamo on managed oMLX: err = %v", err)
+	}
+}
+
+// A stop token split across chunks must not reach the partial display, even
+// when the first half arrives after the 150 ms update interval.
+func TestPLaMoPartialHoldsStopTokenPrefix(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		sse(w, text("移行が"))
+		time.Sleep(200 * time.Millisecond)
+		sse(w, text("遅れる<|plamo:"))
+		time.Sleep(200 * time.Millisecond)
+		sse(w, text("tag|>output"), "data: {\"choices\":[{\"text\":\"\",\"finish_reason\":\"stop\"}]}\n\n", "data: [DONE]\n\n")
+	}))
+	t.Cleanup(srv.Close)
+	c, err := newOpenAIClientFormat("plamo-test", srv.URL+"/v1", FormatPLaMo)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var partials []string
+	out, err := c.translate(context.Background(), nil, []string{"x"}, func(s string) { partials = append(partials, s) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out != "移行が遅れる" {
+		t.Fatalf("out = %q", out)
+	}
+	if len(partials) < 2 {
+		t.Fatalf("partials = %q (want an update after each delayed chunk)", partials)
+	}
+	for _, p := range partials {
+		if strings.Contains(p, "<") || strings.Contains(p, "plamo") {
+			t.Fatalf("partial shows a control-token fragment: %q", partials)
+		}
+	}
+	for _, tc := range []struct{ in, want string }{
+		{"訳<", "訳"}, {"訳<|plamo:t", "訳"}, {"訳<|plamo:b", "訳"}, {"訳<b>", "訳<b>"}, {"訳", "訳"},
+	} {
+		if got := holdPLaMoStop(tc.in); got != tc.want {
+			t.Errorf("hold(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+}

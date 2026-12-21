@@ -16,11 +16,23 @@ import (
 )
 
 // openAIClient talks to a local OpenAI-compatible server (oMLX and similar)
-// through POST {base}/chat/completions with server-sent events.
+// with server-sent events. The chat format uses POST {base}/chat/completions
+// with the shared system prompt; the PLaMo format uses POST {base}/completions
+// with a hand-built PLaMo prompt (see plamo.go).
 type openAIClient struct {
 	endpoint, model string
+	format          string
 	http            *http.Client
 }
+
+// Prompt formats for the OpenAI-compatible adapter.
+const (
+	// FormatChat sends the shared system prompt and the fenced user message.
+	FormatChat = "chat"
+	// FormatPLaMo sends the PLaMo translation prompt to /completions.
+	// PLaMo Translate models take no system prompt.
+	FormatPLaMo = "plamo"
+)
 
 // systemPrompt and userPrompt are shared by the local adapters (oMLX and
 // Ollama) so that a model change does not silently change the instructions.
@@ -71,14 +83,27 @@ func loopbackURL(rawURL string, allowPath bool) (*url.URL, error) {
 func localHTTPClient() *http.Client { return localhttp.Client(0) }
 
 func newOpenAIClient(model, baseURL string) (*openAIClient, error) {
+	return newOpenAIClientFormat(model, baseURL, FormatChat)
+}
+
+func newOpenAIClientFormat(model, baseURL, format string) (*openAIClient, error) {
 	if strings.TrimSpace(model) == "" {
 		return nil, fmt.Errorf("oMLX 翻訳にはモデル ID が必要です")
+	}
+	path := "/chat/completions"
+	switch format {
+	case "", FormatChat:
+		format = FormatChat
+	case FormatPLaMo:
+		path = "/completions"
+	default:
+		return nil, fmt.Errorf("翻訳のプロンプト形式 %q は未対応です (chat / plamo)", format)
 	}
 	u, err := loopbackURL(baseURL, true)
 	if err != nil {
 		return nil, err
 	}
-	return &openAIClient{endpoint: strings.TrimRight(u.String(), "/") + "/chat/completions", model: strings.TrimSpace(model), http: localHTTPClient()}, nil
+	return &openAIClient{endpoint: strings.TrimRight(u.String(), "/") + path, model: strings.TrimSpace(model), format: format, http: localHTTPClient()}, nil
 }
 
 type openAIChunk struct {
@@ -87,12 +112,15 @@ type openAIChunk struct {
 		Delta struct {
 			Content string `json:"content"`
 		} `json:"delta"`
+		// Text is the streamed piece of a /completions response.
+		Text         string  `json:"text"`
 		FinishReason *string `json:"finish_reason"`
 	} `json:"choices"`
 }
 
-func (c *openAIClient) send(ctx context.Context, messages []map[string]string, maxTokens int, partial func(string)) (string, error) {
-	body := map[string]any{
+// chatBody builds a /chat/completions request.
+func (c *openAIClient) chatBody(messages []map[string]string, maxTokens int) map[string]any {
+	return map[string]any{
 		"model": c.model, "messages": messages, "stream": true,
 		"temperature": 0, "seed": 42, "max_tokens": maxTokens,
 		// Models with a thinking mode (Gemma 4, Qwen) must answer directly, or
@@ -102,6 +130,34 @@ func (c *openAIClient) send(ctx context.Context, messages []map[string]string, m
 		"reasoning_effort":     "none",
 		"chat_template_kwargs": map[string]any{"enable_thinking": false},
 	}
+}
+
+// completionBody builds a /completions request for the PLaMo prompt.
+func (c *openAIClient) completionBody(prompt string, maxTokens int) map[string]any {
+	return map[string]any{
+		"model": c.model, "prompt": prompt, "stream": true,
+		"temperature": 0, "seed": 42, "max_tokens": maxTokens,
+		"stop": plamoStop,
+	}
+}
+
+// clean turns the raw streamed text into the translation for this format.
+func (c *openAIClient) clean(s string) string {
+	if c.format == FormatPLaMo {
+		return cleanPLaMo(s)
+	}
+	return cleanOutput(s)
+}
+
+// cleanPartial is clean for text that is still arriving.
+func (c *openAIClient) cleanPartial(s string) string {
+	if c.format == FormatPLaMo {
+		return cleanPLaMo(holdPLaMoStop(cleanPLaMo(s)))
+	}
+	return cleanOutput(s)
+}
+
+func (c *openAIClient) send(ctx context.Context, body map[string]any, maxTokens int, partial func(string)) (string, error) {
 	data, err := json.Marshal(body)
 	if err != nil {
 		return "", err
@@ -149,8 +205,8 @@ func (c *openAIClient) send(ctx context.Context, messages []map[string]string, m
 			return "", fmt.Errorf("oMLX 応答エラー: %s", preview(chunk.Error))
 		}
 		for _, ch := range chunk.Choices {
-			if ch.Delta.Content != "" {
-				content.WriteString(ch.Delta.Content)
+			if piece := ch.Delta.Content + ch.Text; piece != "" {
+				content.WriteString(piece)
 				if content.Len() > maxResponseBytes {
 					return "", fmt.Errorf("oMLX 応答が大きすぎます")
 				}
@@ -160,7 +216,7 @@ func (c *openAIClient) send(ctx context.Context, messages []map[string]string, m
 			}
 		}
 		if partial != nil && content.Len() > 0 && time.Since(lastPartial) >= 150*time.Millisecond {
-			partial(cleanOutput(content.String()))
+			partial(c.cleanPartial(content.String()))
 			lastPartial = time.Now()
 		}
 	}
@@ -176,7 +232,7 @@ func (c *openAIClient) send(ctx context.Context, messages []map[string]string, m
 	if finish == "length" {
 		return "", fmt.Errorf("oMLX %d token 上限に達しました", maxTokens)
 	}
-	return cleanOutput(content.String()), nil
+	return c.clean(content.String()), nil
 }
 
 func preview(b []byte) string {
@@ -189,7 +245,11 @@ func preview(b []byte) string {
 
 // preload makes the server load the model before the first meeting line.
 func (c *openAIClient) preload(ctx context.Context) error {
-	_, err := c.send(ctx, []map[string]string{{"role": "user", "content": "Hi"}}, 1, nil)
+	body := c.chatBody([]map[string]string{{"role": "user", "content": "Hi"}}, 1)
+	if c.format == FormatPLaMo {
+		body = c.completionBody(plamoPrompt(nil, []string{"Hi"}), 1)
+	}
+	_, err := c.send(ctx, body, 1, nil)
 	if err != nil && strings.Contains(err.Error(), "token 上限") {
 		return nil // one token is the intended answer length
 	}
@@ -197,7 +257,11 @@ func (c *openAIClient) preload(ctx context.Context) error {
 }
 
 func (c *openAIClient) translate(ctx context.Context, contextLines, target []string, partial func(string)) (string, error) {
-	result, err := c.send(ctx, []map[string]string{{"role": "system", "content": systemPrompt}, {"role": "user", "content": userPrompt(contextLines, target)}}, tokenCap, partial)
+	body := c.chatBody([]map[string]string{{"role": "system", "content": systemPrompt}, {"role": "user", "content": userPrompt(contextLines, target)}}, tokenCap)
+	if c.format == FormatPLaMo {
+		body = c.completionBody(plamoPrompt(contextLines, target), tokenCap)
+	}
+	result, err := c.send(ctx, body, tokenCap, partial)
 	if err == nil && result == "" {
 		return "", fmt.Errorf("翻訳本文が空です")
 	}

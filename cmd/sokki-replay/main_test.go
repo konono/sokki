@@ -12,6 +12,8 @@ import (
 	"runtime"
 	"strings"
 	"testing"
+
+	"github.com/konono/sokki/internal/replay"
 )
 
 const fixtures = "../../internal/replay/testdata/meetings" // 架空の会議だけ
@@ -288,5 +290,85 @@ func TestBoardSkipsPairWithoutHistory(t *testing.T) {
 	}
 	if keys := readKeys(t, out); keys[0].Comparable {
 		t.Fatalf("keys = %+v", keys)
+	}
+}
+
+// translate-blind lines up the saved (reference) translation log with a replay
+// result, hides which side is which, and keeps the answer in a separate key.
+func TestTranslateBlindWritesPairAndKey(t *testing.T) {
+	src := t.TempDir()
+	id := "2030-02-01_100000"
+	txt := "# 会議文字起こし  開始: 2030-02-01 10:00:00\n[00:00:01] Hello there.\n[00:00:03] How are you?\n[00:00:05] Fine.\n# 終了: 2030-02-01 10:00:09  (3 行)\n"
+	logs := `{"unit_id":1,"version":2,"source_indices":[0,1],"source":["[00:00:01] Hello there.","[00:00:03] How are you?"],"state":"final","japanese":"REF-ONE","seq":2}
+{"unit_id":2,"version":1,"source_indices":[2],"source":["[00:00:05] Fine."],"state":"complete","japanese":"REF-TWO","seq":3}
+`
+	for name, data := range map[string]string{id + ".txt": txt, id + ".translation.jsonl": logs} {
+		if err := os.WriteFile(filepath.Join(src, name), []byte(data), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	out := t.TempDir()
+	run := map[string]any{"meeting": id, "run": 1, "model": "m", "strategy": "line", "versions": []map[string]any{
+		{"unit": 1, "version": 1, "lines": []int{0}, "source": []string{"Hello there."}, "state": "complete", "japanese": "LOCAL-A", "done_at": "2030-02-01T10:00:02Z"},
+		{"unit": 2, "version": 1, "lines": []int{1}, "source": []string{"How are you?"}, "state": "complete", "japanese": "LOCAL-B", "done_at": "2030-02-01T10:00:04Z"},
+		{"unit": 3, "version": 1, "lines": []int{2}, "source": []string{"Fine."}, "state": "failed"},
+	}}
+	runPath := filepath.Join(out, "run.json")
+	if err := writeJSON(runPath, run); err != nil {
+		t.Fatal(err)
+	}
+	var stdout bytes.Buffer
+	if err := runTranslateBlind([]string{"-src", src, "-out", out, "-meeting", id, "-run", runPath}, &stdout); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(stdout.String(), "blocks=1 skipped=1") || strings.Contains(stdout.String(), "REF-") {
+		t.Fatalf("stdout = %s", stdout.String())
+	}
+	blind := replay.BlindID(id)
+	md, err := os.ReadFile(filepath.Join(out, "translate-pair-"+blind+".md"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(string(md), "REF-ONE") || !strings.Contains(string(md), "LOCAL-A LOCAL-B") ||
+		strings.Contains(string(md), "REF-TWO") || strings.Contains(string(md), "2030") {
+		t.Fatalf("pair = %s", md)
+	}
+	raw, err := os.ReadFile(filepath.Join(out, "translate-key-"+blind+".json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var key translateKey
+	if err := json.Unmarshal(raw, &key); err != nil {
+		t.Fatal(err)
+	}
+	if key.Meeting != id || key.Blocks != 1 || len(key.AIsLocal) != 1 || key.Skipped.LocalMissing != 1 {
+		t.Fatalf("key = %+v", key)
+	}
+	if runtime.GOOS != "windows" {
+		if fi, _ := os.Stat(filepath.Join(out, "translate-pair-"+blind+".md")); fi.Mode().Perm() != 0o600 {
+			t.Fatalf("mode = %v", fi.Mode())
+		}
+	}
+
+	// A result for another meeting is refused, and a later run with nothing
+	// comparable removes the old pair.
+	other := filepath.Join(out, "other.json")
+	run["meeting"] = "2030-02-02_100000"
+	if err := writeJSON(other, run); err != nil {
+		t.Fatal(err)
+	}
+	if err := runTranslateBlind([]string{"-src", src, "-out", out, "-meeting", id, "-run", other}, io.Discard); err == nil {
+		t.Fatal("other meeting accepted")
+	}
+	run["meeting"] = id
+	run["versions"] = []map[string]any{}
+	if err := writeJSON(runPath, run); err != nil {
+		t.Fatal(err)
+	}
+	if err := runTranslateBlind([]string{"-src", src, "-out", out, "-meeting", id, "-run", runPath}, io.Discard); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(filepath.Join(out, "translate-pair-"+blind+".md")); !os.IsNotExist(err) {
+		t.Fatalf("stale pair kept: %v", err)
 	}
 }

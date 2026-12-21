@@ -42,7 +42,7 @@ var recordingFlagGroups = []flagGroup{
 		"pane-role", "session-id", "mux-session",
 		"auto-summary", "summary-provider", "summary-model", "summary-ollama-url",
 		"translate", "llm-provider", "llm-model", "llm-ollama-url", "llm-base-url",
-		"translation-provider", "translation-model", "translation-base-url", "translation-strategy", "translation-interim",
+		"translation-provider", "translation-model", "translation-base-url", "translation-strategy", "translation-prompt-format", "translation-interim",
 	}},
 	{"発話区間の検出 (細かい調整)", []string{
 		"silence", "max-segment", "split-search",

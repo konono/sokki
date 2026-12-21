@@ -36,9 +36,10 @@ var yamlBackedFlags = map[string]func(dst, src *Config){
 	"translation-model": func(dst, src *Config) {
 		dst.TranslateModel, dst.TranslateModelSet = src.TranslateModel, true
 	},
-	"translation-base-url": func(dst, src *Config) { dst.TranslateBaseURL = src.TranslateBaseURL },
-	"translation-strategy": func(dst, src *Config) { dst.TranslateStrategy = src.TranslateStrategy },
-	"translation-interim":  func(dst, src *Config) { dst.TranslateInterim = src.TranslateInterim },
+	"translation-base-url":      func(dst, src *Config) { dst.TranslateBaseURL = src.TranslateBaseURL },
+	"translation-strategy":      func(dst, src *Config) { dst.TranslateStrategy = src.TranslateStrategy },
+	"translation-prompt-format": func(dst, src *Config) { dst.TranslatePromptFormat = src.TranslatePromptFormat },
+	"translation-interim":       func(dst, src *Config) { dst.TranslateInterim = src.TranslateInterim },
 }
 
 // Resolve は「明示した CLI フラグ > YAML > 既定値」の優先順位で設定を決める。
@@ -77,7 +78,7 @@ func resolve(base, parsed Config, fs *flag.FlagSet, file, selected *File) Config
 	// CLI も 1 つの層として扱う: 翻訳の provider が変わったのに --translation-model /
 	// --translation-base-url が無ければ、設定ファイルのモデル・URL は引き継がない。
 	out.dropInheritedLLMBaseURL(summaryBefore, explicit["llm-base-url"])
-	out.dropInheritedTranslationLLM(translateBefore, explicit["translation-model"], explicit["translation-base-url"])
+	out.dropInheritedTranslationLLM(translateBefore, explicit["translation-model"], explicit["translation-base-url"], explicit["translation-prompt-format"])
 
 	// 内蔵辞書を加える (設定ファイルに書いた置換が優先)。
 	addBuiltinDictionary(&out)
