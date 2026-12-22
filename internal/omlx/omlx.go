@@ -198,9 +198,9 @@ func (e Env) Setup(ctx context.Context, out io.Writer) error {
 }
 
 func (e Env) createVenv(ctx context.Context, out io.Writer, req string) error {
-	uv, err := exec.LookPath("uv")
+	uv, err := lookUV()
 	if err != nil {
-		return errors.New("uv が見つかりません。\n対処: brew install uv を実行してから、もう一度実行してください")
+		return err
 	}
 	ovr := filepath.Join(e.Dir, "overrides.txt")
 	if err := os.WriteFile(ovr, overrides, 0o644); err != nil {
@@ -234,11 +234,13 @@ type Server struct {
 	BaseURL string
 	// cacheDir はこのサーバーだけが使う prefix キャッシュの置き場所 (Close で消す)。
 	cacheDir string
-	cmd      *exec.Cmd
-	stop     context.CancelFunc
-	errMu    sync.Mutex
-	errBuf   strings.Builder
-	once     sync.Once
+	// runDir は自分で取得したモデル用に、このサーバーだけが使う設定とモデルの置き場所 (Close で消す)。
+	runDir string
+	cmd    *exec.Cmd
+	stop   context.CancelFunc
+	errMu  sync.Mutex
+	errBuf strings.Builder
+	once   sync.Once
 }
 
 // startTimeout は oMLX の起動 (Python と MLX の読み込み) を待つ上限。モデルは最初の要求で読む。
@@ -247,6 +249,10 @@ const startTimeout = 90 * time.Second
 // Start は空いている loopback のポートで oMLX を起動し、API が応答するまで待つ。
 // 準備済みか (Check) は呼び出し側で確かめる。
 func (e Env) Start(ctx context.Context) (*Server, error) {
+	return e.start(ctx, e.Home(), e.Models())
+}
+
+func (e Env) start(ctx context.Context, home, models string) (*Server, error) {
 	if !Supported() {
 		return nil, unsupportedError()
 	}
@@ -254,19 +260,19 @@ func (e Env) Start(ctx context.Context) (*Server, error) {
 	if err != nil {
 		return nil, fmt.Errorf("空きポートを確保できません: %w", err)
 	}
-	if err := os.MkdirAll(e.Home(), 0o755); err != nil {
+	if err := os.MkdirAll(home, 0o755); err != nil {
 		return nil, err
 	}
 	// サーバーの寿命は呼び出し側の ctx から切り離し、Close で止める (終了時の翻訳を待てるように)。
-	e.cleanCaches()
-	cacheDir := filepath.Join(e.sessionCaches(), fmt.Sprintf("%d-%d", os.Getpid(), port))
+	cleanStale(sessionCaches(home))
+	cacheDir := filepath.Join(sessionCaches(home), fmt.Sprintf("%d-%d", os.Getpid(), port))
 	if err := os.MkdirAll(cacheDir, 0o700); err != nil {
 		return nil, err
 	}
 	procCtx, stop := context.WithCancel(context.Background())
 	cmd := proc.Command(procCtx, e.Bin(), "serve",
-		"--base-path", e.Home(),
-		"--model-dir", e.Models(),
+		"--base-path", home,
+		"--model-dir", models,
 		"--host", "127.0.0.1",
 		"--port", strconv.Itoa(port),
 		"--log-level", "warning",
@@ -395,6 +401,9 @@ func (s *Server) Close() {
 		if s.cacheDir != "" {
 			_ = os.RemoveAll(s.cacheDir)
 		}
+		if s.runDir != "" {
+			_ = os.RemoveAll(s.runDir)
+		}
 	})
 }
 
@@ -413,7 +422,9 @@ func freePort() (int, error) {
 const CacheMaxSize = "4GB"
 
 // sessionCaches はサーバーごとのキャッシュ置き場の親。名前は "<sokki の pid>-<port>"。
-func (e Env) sessionCaches() string { return filepath.Join(e.Home(), "session-cache") }
+func sessionCaches(home string) string { return filepath.Join(home, "session-cache") }
+
+func (e Env) sessionCaches() string { return sessionCaches(e.Home()) }
 
 // legacyCache は oMLX の既定のキャッシュ置き場。キャッシュをサーバーごとに置く前の
 // 版の sokki が、上限なし (ディスクの空きの半分まで) で使っていた。
@@ -431,8 +442,11 @@ func (e Env) removeLegacyCache() bool {
 // cleanCaches は前の実行が残したサーバーごとのキャッシュを消す: 起動した sokki が
 // もう動いていない置き場 (異常終了などで残ったもの)。動いている sokki (自分を含む) の
 // 置き場には触れない。pid が再利用されていれば、その置き場は次の機会まで残る。
-func (e Env) cleanCaches() {
-	entries, err := os.ReadDir(e.sessionCaches())
+func (e Env) cleanCaches() { cleanStale(e.sessionCaches()) }
+
+// cleanStale は dir の下の "<pid>-..." のうち、その pid の sokki がもう動いていないものを消す。
+func cleanStale(dir string) {
+	entries, err := os.ReadDir(dir)
 	if err != nil {
 		return
 	}
@@ -442,7 +456,7 @@ func (e Env) cleanCaches() {
 		if pid, err := strconv.Atoi(pidPart); err == nil && (pid == os.Getpid() || processAlive(pid)) {
 			continue
 		}
-		_ = os.RemoveAll(filepath.Join(e.sessionCaches(), ent.Name()))
+		_ = os.RemoveAll(filepath.Join(dir, ent.Name()))
 	}
 }
 

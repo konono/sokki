@@ -16,6 +16,7 @@ type LaunchFunc func(ctx context.Context) (baseURL string, stop func(), err erro
 type launchProvider struct {
 	launch LaunchFunc
 	model  string
+	format string // FormatChat (default) or FormatPLaMo
 
 	mu     sync.Mutex
 	inner  *openAIClient
@@ -28,7 +29,7 @@ func (p *launchProvider) preload(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	inner, err := newOpenAIClient(p.model, url)
+	inner, err := newOpenAIClientFormat(p.model, url, p.format)
 	p.mu.Lock()
 	if p.closed {
 		p.mu.Unlock()

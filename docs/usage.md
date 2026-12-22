@@ -244,24 +244,46 @@ translation:
 
 <a id="translation-plamo"></a>
 
-#### PLaMo Translate を自分の oMLX で使う
+#### PLaMo Translate を使う
 
 翻訳専用モデル [PLaMo 3 Translate](https://huggingface.co/pfnet/plamo-3-translate-2b-MLX-4bit)（Preferred Networks）は独自のプロンプト形式を使い、system プロンプトを受け付けません。`translation.prompt_format: plamo` にすると、sokki はその形式で `/v1/completions` に送ります。
+
+**sokki は PLaMo を取得・同梱しません。** モデルは各自で Hugging Face から取得し、[PLaMo Community License](https://plamo.preferredai.jp/info/plamo-community-license-ja) に従って使ってください。個人・非商用の利用は無料です。業務での利用（組織内部での利用を含む）には、PFN への登録、または売上規模によっては別途の契約が必要です。
+
+**sokki に oMLX を起動させる（おすすめ）**: 取得したモデルのディレクトリを `model_dir` に書くと、sokki が用意した oMLX にそのモデルを載せて録音開始時に起動し、終了時に止めます。
+
+```sh
+sokki setup --omlx --plamo   # 初回だけ: oMLX に、PLaMo の読み込みに必要な numba を入れる (PLaMo 本体は取得しない)
+```
 
 ```yaml
 translation:
   mode: en-ja
   provider: omlx
   strategy: line
-  base_url: http://127.0.0.1:8000/v1   # PLaMo を載せた、自分で起動した oMLX
-  model: plamo-3-translate-2b-MLX-4bit  # /v1/models の id
-  prompt_format: plamo                  # CLI は --translation-prompt-format plamo
+  model_dir: ~/models/plamo-3-translate-2b-MLX-4bit  # 自分で取得したモデル (絶対パスか ~/)
+  prompt_format: plamo                               # CLI は --translation-prompt-format plamo
+  trust_remote_code: true                            # CLI は --translation-trust-remote-code
 ```
 
-- **sokki は PLaMo を取得・同梱・起動しません。** モデルは各自で Hugging Face から取得し、[PLaMo Community License](https://plamo.preferredai.jp/info/plamo-community-license-ja) に従って使ってください。個人・非商用の利用は無料です。業務での利用（組織内部での利用を含む）には、PFN への登録、または売上規模によっては別途の契約が必要です。
-- `prompt_format: plamo` は `provider: omlx` と `base_url` を書いたときだけ使えます（`sokki setup --omlx` で用意する oMLX は Gemma 専用です）。
-- PLaMo の読み込みには、oMLX のモデル設定で `trust_remote_code` を有効にし、oMLX と同じ Python 環境に `numba` を入れる必要があります。`trust_remote_code` はモデルに同梱された Python コードを実行するので、使う版のコードを確認してからにしてください。
-- 既定の `chat` は従来どおり、共通の system プロンプトで `/v1/chat/completions` に送ります。`translation.provider` を変えた層で `prompt_format` を書かなければ、下の層の値は引き継ぎません。
+- モデル ID はディレクトリ名です（`translation.model` は省略できます。書く場合はディレクトリ名と同じにします）。
+- PLaMo の読み込みには、モデルに同梱された Python コードの実行（`trust_remote_code`）が必要です。sokki は `trust_remote_code: true` を書いたときだけ、そのモデルに限って有効にします。使う版のコードを確認してからにしてください。書かずに `prompt_format: plamo` を指定すると、録音の前に止まります。
+- 起動ごとに専用の設定・キャッシュの置き場所を `~/.local/share/sokki/omlx/user-models` の下に作り、終了時に消します。`sokki setup --omlx` の翻訳モデル（Gemma）の設定には触れず、sokki を並べて起動しても互いのモデルや `trust_remote_code` は混ざりません。モデル本体はコピーせず、リンクして使います。
+- `sokki setup --omlx --force` で環境を作り直した場合は、`--plamo` も付けて numba を入れ直してください。
+- `model_dir` と `base_url` は同時に指定できません。
+
+**自分で起動した oMLX を使う**: 常駐させた oMLX（`omlx serve` や Mac アプリ）に PLaMo を載せている場合は、`model_dir` の代わりに `base_url` と `model`（`/v1/models` の `id`）を書きます。sokki は起動も停止もしません。その oMLX のモデル設定で `trust_remote_code` を有効にし、oMLX と同じ Python 環境に `numba` を入れてください。
+
+```yaml
+translation:
+  mode: en-ja
+  provider: omlx
+  base_url: http://127.0.0.1:8000/v1
+  model: plamo-3-translate-2b-MLX-4bit
+  prompt_format: plamo
+```
+
+- 既定の `chat` は従来どおり、共通の system プロンプトで `/v1/chat/completions` に送ります。`translation.provider` を変えた層で `prompt_format`・`model_dir` を書かなければ、下の層の値（`trust_remote_code` を含む）は引き継ぎません。`model_dir` を別のモデルに変えた層（profile や CLI）で `trust_remote_code` を書かなければ、許可は引き継がず無効に戻ります。
 
 <a id="translation-interim"></a>
 

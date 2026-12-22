@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -238,10 +239,42 @@ func TestPromptFormatChecks(t *testing.T) {
 	if _, err := makeProvider("ollama", "m", "http://127.0.0.1:11434", FormatPLaMo); err == nil {
 		t.Fatal("plamo on ollama: want error")
 	}
-	_, err := NewWithOptions(Options{Provider: "omlx", Model: "m", PromptFormat: FormatPLaMo,
+	_, err := NewWithOptions(Options{Provider: "omlx", Model: "m", PromptFormat: "gemma",
 		Launch: func(context.Context) (string, func(), error) { return "", func() {}, nil }}, t.TempDir()+"/x.txt", nil, nil)
-	if err == nil || !strings.Contains(err.Error(), "起動済み") {
-		t.Fatalf("plamo on managed oMLX: err = %v", err)
+	if err == nil || !strings.Contains(err.Error(), "プロンプト形式") {
+		t.Fatalf("unknown format on launched oMLX: err = %v", err)
+	}
+}
+
+// PLaMo on an oMLX that sokki starts (translation.model_dir) uses the PLaMo
+// prompt on /completions, for the warm-up as well as for translations.
+func TestLaunchedOMLXUsesPLaMoFormat(t *testing.T) {
+	var mu sync.Mutex
+	var paths []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		paths = append(paths, r.URL.Path)
+		mu.Unlock()
+		sse(w, text("訳"), "data: {\"choices\":[{\"text\":\"\",\"finish_reason\":\"stop\"}]}\n\n", "data: [DONE]\n\n")
+	}))
+	defer srv.Close()
+	stopped := false
+	p := &launchProvider{model: "plamo", format: FormatPLaMo,
+		launch: func(context.Context) (string, func(), error) { return srv.URL + "/v1", func() { stopped = true }, nil }}
+	if err := p.preload(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := p.translate(context.Background(), nil, []string{"Hello."}, nil); err != nil {
+		t.Fatal(err)
+	}
+	p.close()
+	mu.Lock()
+	defer mu.Unlock()
+	if len(paths) != 2 || paths[0] != "/v1/completions" || paths[1] != "/v1/completions" {
+		t.Fatalf("paths = %v", paths)
+	}
+	if !stopped {
+		t.Fatal("server not stopped on close")
 	}
 }
 

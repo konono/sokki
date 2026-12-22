@@ -3,6 +3,7 @@ package config
 import (
 	"flag"
 	"fmt"
+	"strings"
 )
 
 // yamlBackedFlags は YAML でも指定できるフラグ名。
@@ -40,6 +41,14 @@ var yamlBackedFlags = map[string]func(dst, src *Config){
 	"translation-strategy":      func(dst, src *Config) { dst.TranslateStrategy = src.TranslateStrategy },
 	"translation-prompt-format": func(dst, src *Config) { dst.TranslatePromptFormat = src.TranslatePromptFormat },
 	"translation-interim":       func(dst, src *Config) { dst.TranslateInterim = src.TranslateInterim },
+	"translation-model-dir": func(dst, src *Config) {
+		raw := strings.TrimSpace(src.TranslateModelDir)
+		dst.TranslateModelDir = raw // 相対パスなどは検証 (ValidateTranslation) で知らせる
+		if p, err := ExpandModelDir(raw); err == nil {
+			dst.TranslateModelDir = p
+		}
+	},
+	"translation-trust-remote-code": func(dst, src *Config) { dst.TranslateTrustRemoteCode = src.TranslateTrustRemoteCode },
 }
 
 // Resolve は「明示した CLI フラグ > YAML > 既定値」の優先順位で設定を決める。
@@ -70,6 +79,7 @@ func resolve(base, parsed Config, fs *flag.FlagSet, file, selected *File) Config
 	explicit := explicitFlags(fs)
 	translateBefore := out.effectiveTranslateProvider()
 	summaryBefore := out.SummaryProvider
+	dirBefore := out.TranslateModelDir
 	for name, apply := range yamlBackedFlags {
 		if explicit[name] {
 			apply(&out, &parsed)
@@ -77,8 +87,9 @@ func resolve(base, parsed Config, fs *flag.FlagSet, file, selected *File) Config
 	}
 	// CLI も 1 つの層として扱う: 翻訳の provider が変わったのに --translation-model /
 	// --translation-base-url が無ければ、設定ファイルのモデル・URL は引き継がない。
+	out.resetTrustOnModelDirChange(dirBefore, explicit["translation-trust-remote-code"])
 	out.dropInheritedLLMBaseURL(summaryBefore, explicit["llm-base-url"])
-	out.dropInheritedTranslationLLM(translateBefore, explicit["translation-model"], explicit["translation-base-url"], explicit["translation-prompt-format"])
+	out.dropInheritedTranslationLLM(translateBefore, explicit["translation-model"], explicit["translation-base-url"], explicit["translation-prompt-format"], explicit["translation-model-dir"])
 
 	// 内蔵辞書を加える (設定ファイルに書いた置換が優先)。
 	addBuiltinDictionary(&out)

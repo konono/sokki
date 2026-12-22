@@ -138,8 +138,14 @@ type Config struct {
 	// 確定原文のまとめ方 (translation.strategy): pair (既定、2 行まで同じ単位で訳し直す) / line (1 行ずつ訳す)。
 	TranslateStrategy string
 	// 翻訳のプロンプト形式 (translation.prompt_format): chat (既定) / plamo。
-	// plamo は起動済みの oMLX (translation.base_url) で PLaMo Translate を使うときだけ。
+	// plamo は oMLX で PLaMo Translate を使うとき (起動済みの oMLX か translation.model_dir)。
 	TranslatePromptFormat string
+	// sokki が起動する oMLX に載せる、自分で取得したモデルのディレクトリ (translation.model_dir)。
+	// 空なら sokki setup --omlx の翻訳モデル (Gemma) を使う。
+	TranslateModelDir string
+	// TranslateModelDir のモデルに同梱された Python コードの実行を許すか
+	// (translation.trust_remote_code)。PLaMo の読み込みに必要。
+	TranslateTrustRemoteCode bool
 	// 確定前の暫定行も仮に訳して表示するか (translation.interim、実験的機能。既定は無効)。
 	// en-ja・line・ローカルの AI (ollama / omlx)・暫定表示あり・分割画面のときだけ働く。
 	TranslateInterim bool

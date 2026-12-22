@@ -334,6 +334,7 @@ func runSetup(args []string) int {
 	fs := flag.NewFlagSet("sokki setup", flag.ContinueOnError)
 	force := fs.Bool("force", false, "準備済みでも作り直す (モデルは取得済みの分を使う)")
 	withOMLX := fs.Bool("omlx", false, "翻訳用のローカル LLM (oMLX と Gemma 4 E2B) も用意する (Apple Silicon の Mac のみ)")
+	withPLaMo := fs.Bool("plamo", false, "--omlx の環境に、PLaMo Translate の読み込みに必要な numba も入れる (PLaMo 本体は取得しない)")
 	fs.Usage = func() {
 		fmt.Fprint(os.Stderr, `sokki setup - 既定の音声認識 (Cohere Transcribe 2) の環境を用意する
 
@@ -346,8 +347,12 @@ uv があれば uv で Python を用意します。無ければ python3.12 を�
 1 文訳せることを確かめます (uv が必要。git は不要)。録音時に translation.provider: omlx を
 指定すると、sokki がこの oMLX を起動して翻訳に使い、終了時に止めます。
 
+--plamo を付けると (--omlx と一緒に)、PLaMo Translate の読み込みに必要な numba も
+oMLX の環境に入れます。PLaMo のモデルは取得しません。各自で取得して translation.model_dir に
+指定すると、sokki がこの oMLX に載せて起動します。
+
 使い方:
-  sokki setup [--force] [--omlx]
+  sokki setup [--force] [--omlx [--plamo]]
 
 `)
 		printFlags(fs)
@@ -360,6 +365,10 @@ uv があれば uv で Python を用意します。無ければ python3.12 を�
 	}
 	if fs.NArg() != 0 {
 		fs.Usage()
+		return 1
+	}
+	if *withPLaMo && !*withOMLX {
+		fmt.Fprintf(os.Stderr, "エラー: --plamo は --omlx と一緒に指定してください\n")
 		return 1
 	}
 	if *withOMLX && !omlx.Supported() {
@@ -389,11 +398,15 @@ uv があれば uv で Python を用意します。無ければ python3.12 を�
 	}
 	if !*force && oenv.Check() == nil {
 		fmt.Printf("oMLX の環境は準備済みです: %s\n", oenv.Dir)
-		return 0
-	}
-	if err := oenv.Setup(ctx, os.Stdout); err != nil {
+	} else if err := oenv.Setup(ctx, os.Stdout); err != nil {
 		fmt.Fprintf(os.Stderr, "エラー: %v\n", err)
 		return 1
+	}
+	if *withPLaMo {
+		if err := oenv.SetupPLaMo(ctx, os.Stdout); err != nil {
+			fmt.Fprintf(os.Stderr, "エラー: %v\n", err)
+			return 1
+		}
 	}
 	return 0
 }
@@ -601,7 +614,9 @@ func registerRecognitionFlags(fs *flag.FlagSet, cfg *config.Config) {
 	fs.StringVar(&cfg.TranslateModel, "translation-model", "", "翻訳だけに使うモデル (omlx は省略時 sokki setup --omlx のモデル)")
 	fs.StringVar(&cfg.TranslateBaseURL, "translation-base-url", "", "翻訳 API の URL (loopback のみ。omlx は省略時 sokki が oMLX を起動)")
 	fs.StringVar(&cfg.TranslateStrategy, "translation-strategy", cfg.TranslateStrategy, "確定原文のまとめ方: pair (2 行まで訳し直す) / line (1 行ずつ訳す)")
-	fs.StringVar(&cfg.TranslatePromptFormat, "translation-prompt-format", "", "翻訳のプロンプト形式: chat (既定) / plamo (起動済みの oMLX で PLaMo Translate を使うとき)")
+	fs.StringVar(&cfg.TranslatePromptFormat, "translation-prompt-format", "", "翻訳のプロンプト形式: chat (既定) / plamo (oMLX で PLaMo Translate を使うとき)")
+	fs.StringVar(&cfg.TranslateModelDir, "translation-model-dir", "", "自分で取得したモデルのディレクトリ。sokki が起動する oMLX に載せる (--translation-provider omlx 用、絶対パスか ~/)")
+	fs.BoolVar(&cfg.TranslateTrustRemoteCode, "translation-trust-remote-code", false, "--translation-model-dir のモデルに同梱された Python コードの実行を許す (PLaMo に必要)")
 	fs.BoolVar(&cfg.TranslateInterim, "translation-interim", cfg.TranslateInterim, "確定前の暫定行も仮に訳して表示する (実験的。line・ローカルの AI・分割画面のとき)")
 	fs.DurationVar(&cfg.SilenceHangover, "silence", cfg.SilenceHangover, "この長さの無音で発話を確定する")
 	fs.DurationVar(&cfg.MaxSegment, "max-segment", cfg.MaxSegment, "1 発話区間の最大長")
