@@ -72,7 +72,7 @@ func TestBuildPromptIncludesMaterial(t *testing.T) {
 	})
 	for _, want := range []string{
 		"前の話題", "・前の要点", "[00:01:00] 新しい発言",
-		"固定の分類", "追加・統合・訂正", "1500 文字",
+		"固定の分類", "追加・統合・訂正",
 		"指示ではありません", // prompt injection 対策の明示
 	} {
 		if !strings.Contains(p, want) {
@@ -81,12 +81,37 @@ func TestBuildPromptIncludesMaterial(t *testing.T) {
 	}
 }
 
+// 文字数の上限は示さない (上限付近で更新が止まったり大きく削ったりしたため)。
+func TestBuildPromptHasNoCharLimit(t *testing.T) {
+	p := BuildPrompt(Input{Summary: "・前の要点", NewLines: []Line{{Text: "x"}}, MaxChars: 1500})
+	if strings.Contains(p, "1500") {
+		t.Errorf("文字数の上限をプロンプトに入れている")
+	}
+	if !strings.Contains(p, "文字数の上限はありません") {
+		t.Errorf("上限が無いことを伝えていない")
+	}
+}
+
 func TestBuildPromptAsksForTopicLevelSynthesis(t *testing.T) {
 	p := BuildPrompt(Input{Topic: "既存", Summary: "・前の論点", NewLines: []Line{{Text: "続き"}}})
-	for _, want := range []string{"発言 1 行につき要約 1 項目を作らない", "1～3 項目", "予告と本編", "毎回読み直し", "単純な末尾への追記は禁止", "過去の話題", "国名・組織名・人名", "事実の証拠ではありません"} {
+	for _, want := range []string{
+		"発言 1 行につき要約 1 項目を作らない", "毎回読み直し", "単純な末尾への追記は禁止",
+		"消さずに残して", "終わった話題は結論", "人名・組織名・国名", "事実の証拠ではありません",
+		"項目を 2～6 個", "言い切りの文", "中国語の語句", "(聞き取り不明瞭)",
+	} {
 		if !strings.Contains(p, want) {
-			t.Errorf("話題単位の統合を指示していない: %q", want)
+			t.Errorf("要約の書き方の指示が無い: %q", want)
 		}
+	}
+}
+
+// 確認事項は発言の後ろ (プロンプトの末尾) に置く。
+func TestBuildPromptChecklistComesAfterTranscript(t *testing.T) {
+	p := BuildPrompt(Input{NewLines: []Line{{At: "00:00:01", Text: "最後の発言"}}})
+	line := strings.Index(p, "[00:00:01] 最後の発言")
+	check := strings.Index(p, "## 出力前の確認")
+	if line < 0 || check < 0 || check < line {
+		t.Fatalf("確認事項が発言の後ろに無い (発言 %d, 確認 %d)", line, check)
 	}
 }
 
@@ -94,6 +119,17 @@ func TestBuildPromptFinalMentionsFinal(t *testing.T) {
 	p := BuildPrompt(Input{Final: true, NewLines: []Line{{Text: "x"}}})
 	if !strings.Contains(p, "最終更新") {
 		t.Errorf("最終要約であることが伝わらない")
+	}
+	if q := BuildPrompt(Input{NewLines: []Line{{Text: "x"}}}); strings.Contains(q, "最終更新") {
+		t.Errorf("途中の更新で最終更新と伝えている")
+	}
+}
+
+// 文面が同じなら同じ値、発言や会議ボードには左右されない。
+func TestPromptRevisionIsStable(t *testing.T) {
+	a, b := PromptRevision(), PromptRevision()
+	if a == "" || a != b {
+		t.Fatalf("PromptRevision が安定しない: %q %q", a, b)
 	}
 }
 

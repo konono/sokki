@@ -93,7 +93,7 @@ Apple Silicon の Mac では、OpenAI 互換 API を持つ [oMLX](https://github
 sokki は要約用の oMLX を起動せず、モデルも取得しません。
 `sokki setup --omlx` で用意される oMLX には翻訳用の小さいモデルしか入っていないため、要約には使いません。
 
-要約の品質は、まだ Claude と比べて評価していません。Claude からの切替は明示した場合だけで、既定は Claude のままです。
+品質は **Muse-Glimmer-1.5-30B-MLX-4bit** が最も良く推奨しますが、1 回の更新が下の上限（60 秒）を超えるため、今は会議終了時の仕上げ用です。Qwen4-35B-A3B-4bit は会議中の更新に間に合いますが、事実の取り違えなどが残るため推奨しません（比較の結果と既知の問題は README の「[ローカル LLM で要約するときのモデル](../README.md#ローカル-llm-で要約するときのモデル)」）。Claude からの切替は明示した場合だけで、既定は Claude のままです。
 
 モデルは `/v1/models` が返す ID をそのまま指定します（oMLX ではモデルディレクトリ下のフォルダ名）。
 `sokki setup --omlx` 済みなら、その oMLX をそのまま自分で起動できます。
@@ -257,7 +257,7 @@ summary:
   min_new_lines: 8
   min_interval: 90s
   max_interval: 180s
-  max_chars: 2000
+  # max_chars: 2000          # 今は使いません (書いても無視します)
 ```
 
 ローカル要約を試す場合は、Ollama server とモデルを別途用意してから明示します。
