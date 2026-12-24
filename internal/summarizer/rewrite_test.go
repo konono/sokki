@@ -49,8 +49,8 @@ func TestRewriteReadsWholeMeeting(t *testing.T) {
 		t.Fatalf("最終モデルの呼び出し回数 = %d", len(final.got))
 	}
 	in := final.got[0]
-	if len(in.NewLines) != 10 || !in.Final || in.Summary != "" || in.Topic != "" {
-		t.Errorf("会議全体を空のボードから読み直していない: lines=%d final=%v summary=%q", len(in.NewLines), in.Final, in.Summary)
+	if len(in.NewLines) != 10 || !in.Final || !in.Rewrite || in.Summary != "" || in.Topic != "" {
+		t.Errorf("会議全体を空のボードから読み直していない: lines=%d final=%v rewrite=%v summary=%q", len(in.NewLines), in.Final, in.Rewrite, in.Summary)
 	}
 	topic, summary, applied, version, _ := src.snapshotState()
 	// 速報版より大幅に短くても反映する (直前の版は履歴に残る)。

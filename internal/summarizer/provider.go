@@ -34,6 +34,9 @@ type Input struct {
 	MaxChars int
 	// Final は会議終了時の最終要約かどうか。
 	Final bool
+	// Rewrite は会議全体の発言から会議ボードを作り直す (summary.final) かどうか。
+	// NewLines に会議全体の発言が入り、Summary は空。Final と一緒に立てる。
+	Rewrite bool
 }
 
 // Output は Provider が返す新しい会議ボード。

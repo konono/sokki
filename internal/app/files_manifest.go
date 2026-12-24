@@ -302,6 +302,9 @@ func recognitionFingerprint(cfg config.Config, modelPath string) string {
 // summaryPromptRevision は要約プロンプトの文面のハッシュ (テストで差し替える)。
 var summaryPromptRevision = summarizer.PromptRevision
 
+// summaryRewriteRevision は会議全体からの書き直し (summary.final) の文面のハッシュ (テストで差し替える)。
+var summaryRewriteRevision = summarizer.RewritePromptRevision
+
 // summaryFingerprint は要約の結果に効く設定のハッシュ。
 // プロンプトの文面も含め、文面を変えた版では完了済みの要約を作り直す。
 func summaryFingerprint(cfg config.Config) string {
@@ -311,6 +314,7 @@ func summaryFingerprint(cfg config.Config) string {
 		Provider, Model, URL string
 		Command              []string
 		Timeout              time.Duration
+		Prompt               string
 	}
 	v := struct {
 		Provider, Model, URL string
@@ -328,7 +332,8 @@ func summaryFingerprint(cfg config.Config) string {
 	}
 	if cfg.HasSummaryFinal() {
 		provider, model, url := cfg.SummaryFinalLLM()
-		v.Final = &finalFP{Provider: provider, Model: model, URL: url, Command: cfg.SummaryFinalCommand, Timeout: cfg.SummaryFinalLimit()}
+		v.Final = &finalFP{Provider: provider, Model: model, URL: url, Command: cfg.SummaryFinalCommand, Timeout: cfg.SummaryFinalLimit(),
+			Prompt: summaryRewriteRevision()}
 	}
 	return hashJSON(v)
 }

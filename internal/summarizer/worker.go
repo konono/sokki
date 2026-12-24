@@ -495,7 +495,7 @@ func (w *Worker) Rewrite(ctx context.Context) State {
 
 	snap := w.src.SummarySnapshot()
 	w.setRewrite(StateRunning, "")
-	out, err := p.Summarize(ctx, Input{NewLines: lines, MaxChars: w.cfg.MaxChars, Final: true})
+	out, err := p.Summarize(ctx, Input{NewLines: lines, MaxChars: w.cfg.MaxChars, Final: true, Rewrite: true})
 	if err == nil {
 		// 会議全体からの書き直しなので、既存比で短くなっても止めない
 		// (直前の版は履歴に残る)。空の応答だけ弾く。
