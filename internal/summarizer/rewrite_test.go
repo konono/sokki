@@ -223,3 +223,34 @@ func TestRewriteCanceled(t *testing.T) {
 		t.Errorf("中止で速報版を変えた: %q v%d", summary, version)
 	}
 }
+
+// summary.update: topic でも、会議終了時の書き直しは今の話題だけでなく会議全体から作り直すこと。
+func TestRewriteIgnoresTopicUpdate(t *testing.T) {
+	src := &transcriptSource{}
+	src.addLines(10)
+	src.title, src.topic, src.summary, src.applied, src.version = "速報", "話題", "■ 話題A\n・A1\n\n■ 話題B\n・B1\n\n■ 話題C\n・C1", 10, 3
+	final := &recordingProvider{fakeProvider: fakeProvider{out: Output{Title: "完成版", Topic: "まとめ", Summary: "■ 全体\n・完成版の項目"}}}
+	cfg := testConfig()
+	cfg.TopicUpdate = true
+	w := New(src, &fakeProvider{}, cfg)
+	w.SetFinalProvider(final, time.Second)
+
+	if got := w.Rewrite(context.Background()); got != StateDone {
+		t.Fatalf("Rewrite = %q (%s)", got, w.Status().RewriteError)
+	}
+	if len(final.got) != 1 {
+		t.Fatalf("最終モデルの呼び出し回数 = %d", len(final.got))
+	}
+	in := final.got[0]
+	if in.TopicUpdate || !in.Rewrite || !in.Final || in.Summary != "" || len(in.NewLines) != 10 {
+		t.Fatalf("会議全体からの書き直しになっていない: topic=%v rewrite=%v final=%v summary=%q lines=%d",
+			in.TopicUpdate, in.Rewrite, in.Final, in.Summary, len(in.NewLines))
+	}
+	if p := BuildPrompt(in); !strings.Contains(p, "## 完成版の書き方") || strings.Contains(p, "## 編集中の話題") {
+		t.Fatal("書き直しに完成版のプロンプトが使われていない")
+	}
+	// 確定した話題につながず、応答のボードをそのまま反映する。
+	if _, summary, _, _, _ := src.snapshotState(); summary != "■ 全体\n・完成版の項目" {
+		t.Fatalf("summary = %q", summary)
+	}
+}

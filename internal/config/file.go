@@ -298,8 +298,6 @@ func (f *File) validate(path string) error {
 				}
 			}
 		}
-	}
-	if sm := f.Summary; sm != nil {
 		if err := sm.Final.validate(path); err != nil {
 			return err
 		}
