@@ -398,3 +398,46 @@ func TestCodexPresetRefusedUntilVerified(t *testing.T) {
 		}
 	}
 }
+
+// 会議全体からの書き直しは「終わった話題は短く」を外し、行数に応じた量の目安を示す。
+func TestBuildPromptRewriteKeepsDetail(t *testing.T) {
+	var lines []Line
+	for i := 0; i < 130; i++ {
+		lines = append(lines, Line{At: "00:00:01", Text: "発言"})
+	}
+	p := BuildPrompt(Input{NewLines: lines, Final: true, Rewrite: true})
+	for _, want := range []string{"## 完成版の書き方", "この会議の発言は 130 行です。見出しは 11 個前後、項目は合計 33 個前後", "6. 見出しが 11 個前後、項目が合計 33 個前後あること。", "会議全体を通して、重複を統合し"} {
+		if !strings.Contains(p, want) {
+			t.Errorf("書き直しのプロンプトに %q が無い", want)
+		}
+	}
+	for _, bad := range []string{"## 長さと密度", "終わった話題は結論・理由・決定事項・数値だけを残して短く", "これは会議終了時の最終更新です"} {
+		if strings.Contains(p, bad) {
+			t.Errorf("書き直しのプロンプトに会議中の更新の指示 %q が残っている", bad)
+		}
+	}
+	if !strings.HasSuffix(p, "各話題に具体的な情報が残っていること。\n") {
+		t.Error("量の確認は発言の後ろ (末尾) に置く")
+	}
+	// 会議中の最終更新は従来の文面のまま。
+	fin := BuildPrompt(Input{NewLines: lines, Final: true})
+	if !strings.Contains(fin, "## 長さと密度") || strings.Contains(fin, "完成版の書き方") || strings.Contains(fin, "6. ") {
+		t.Error("Rewrite でない最終更新の文面が変わった")
+	}
+}
+
+func TestRewriteTargets(t *testing.T) {
+	cases := []struct{ lines, heads int }{{0, 4}, {30, 4}, {74, 6}, {130, 11}, {138, 12}, {150, 12}, {162, 14}, {1137, 16}}
+	for _, c := range cases {
+		h, items := rewriteTargets(c.lines)
+		if h != c.heads || items != c.heads*3 {
+			t.Errorf("rewriteTargets(%d) = %d, %d; want %d, %d", c.lines, h, items, c.heads, c.heads*3)
+		}
+	}
+}
+
+func TestRewritePromptRevisionSeparate(t *testing.T) {
+	if RewritePromptRevision() == PromptRevision() || RewritePromptRevision() != RewritePromptRevision() {
+		t.Fatal("書き直しの文面のハッシュが区別されない、または安定しない")
+	}
+}

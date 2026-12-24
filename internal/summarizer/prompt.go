@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"strings"
 )
 
@@ -64,17 +65,34 @@ func BuildPrompt(in Input) string {
 	b.WriteString("- 「(表記要確認)」は、聞き間違いが疑われる不自然な人名・組織名にだけ付けてください。略語・製品名・一般的な語には付けず、同じ語には最初の 1 回だけ付けてください。\n")
 	b.WriteString("- 人名・組織名・国名は発言で明確に確認できるものだけ使い、不明なら断定しないでください。\n")
 
-	b.WriteString("\n## 長さと密度\n\n")
-	b.WriteString("- 文字数の上限はありません。長さは会議の内容に応じて自然に増えてかまいません。\n")
-	b.WriteString("- 終わった話題は結論・理由・決定事項・数値だけを残して短くまとめ、細かな例や繰り返しは省いてください。今話している話題は具体的に書いてください。\n")
-	b.WriteString("- 新しい発言に要約すべき内容があれば、必ず summary に加えてください。新しい内容があるのに前回の summary をそのまま返さないでください。\n")
-	b.WriteString("- 話題 (■ 見出し) そのものは消さず、一度に大きく削らないでください。\n")
+	heads, items := rewriteTargets(len(in.NewLines))
+	if in.Rewrite {
+		// 会議全体からの書き直しでは「終わった話題は短く」を外し、全話題に具体性を残させる。
+		// 量の目安を発言の行数から示さないと、長い会議ほど話題を省いて短くまとめた。
+		b.WriteString("\n## 完成版の書き方\n\n")
+		b.WriteString("- これは会議が終わった後に、会議全体の発言を読み直して完成版の会議ボードを作る作業です。会議中の速報版のように、終わった話題を短く圧縮する必要はありません。\n")
+		b.WriteString("- すべての話題について、数値・金額・期間・人数・名前・条件・理由・決定事項・今後の予定など、後で読み返して役立つ具体的な情報を残してください。\n")
+		b.WriteString("- 話題ごとに項目を 2～6 個置き、内容が多い話題は見出しを分けてください。会議で話されたまとまりのある話題は、短いものでも省かないでください。\n")
+		fmt.Fprintf(&b, "- この会議の発言は %d 行です。見出しは %d 個前後、項目は合計 %d 個前後を目安にしてください。目安より大きく少ない場合は、話題を省いたり、具体的な情報を落としたりしていないか見直してください。\n", len(in.NewLines), heads, items)
+		b.WriteString("- 1 項目は 1～2 文で、数値・名前・理由などの具体的な情報を含めてください。\n")
+		b.WriteString("- 挨拶・言い直し・相づち・進行の説明だけは省いてください。\n")
+	} else {
+		b.WriteString("\n## 長さと密度\n\n")
+		b.WriteString("- 文字数の上限はありません。長さは会議の内容に応じて自然に増えてかまいません。\n")
+		b.WriteString("- 終わった話題は結論・理由・決定事項・数値だけを残して短くまとめ、細かな例や繰り返しは省いてください。今話している話題は具体的に書いてください。\n")
+		b.WriteString("- 新しい発言に要約すべき内容があれば、必ず summary に加えてください。新しい内容があるのに前回の summary をそのまま返さないでください。\n")
+		b.WriteString("- 話題 (■ 見出し) そのものは消さず、一度に大きく削らないでください。\n")
+	}
 
 	b.WriteString("\n## title と topic\n\n")
 	b.WriteString("- topic は今話している話題を短く書き、話題が変わったら更新してください。\n")
 	b.WriteString("- title は会議全体の主題を表す短い名詞句 (20 文字程度、記号や日付を含めない) にしてください。保存ファイル名に使います。今の話題だけでなく会議全体を表し、主題が明確になるまでは既存の title を保ってください。\n")
 
-	if in.Final {
+	switch {
+	case in.Rewrite:
+		b.WriteString("\n## 最終更新\n\n")
+		b.WriteString("- 会議全体を通して、重複を統合し、話題を話された順に並べ、見出しを整理してください。前半の話題も残してください。\n")
+	case in.Final:
 		b.WriteString("\n## 最終更新\n\n")
 		b.WriteString("- これは会議終了時の最終更新です。全体を読み返し、重複を統合し、話題の順序と見出しを整理してください。前半の話題も残してください。\n")
 	}
@@ -116,7 +134,19 @@ func BuildPrompt(in Input) string {
 	b.WriteString("3. 中国語の語句・簡体字と、英語の一般語 (例: previously, various, submit, somewhat) が無いこと。\n")
 	b.WriteString("4. 数値・期間・人名・誰が何をしたかが、発言の内容と食い違っていないこと。\n")
 	b.WriteString("5. 意味の通らない聞き間違いの語句を、事実として書いていないこと。\n")
+	if in.Rewrite {
+		fmt.Fprintf(&b, "6. 見出しが %d 個前後、項目が合計 %d 個前後あること。各話題に具体的な情報が残っていること。\n", heads, items)
+	}
 	return b.String()
+}
+
+// rewriteTargets は会議全体からの書き直しで示す見出しと項目の数の目安。
+// 発言 12 行につき見出し 1 個 (4～16 個)、見出しごとに項目 3 個。上限は出力の上限
+// (localTokenCap) に収めるため。比較に使った評価スクリプトと同じ丸め (偶数丸め) にする。
+func rewriteTargets(lines int) (heads, items int) {
+	heads = int(math.RoundToEven(float64(lines) / 12))
+	heads = max(4, min(16, heads))
+	return heads, heads * 3
 }
 
 // PromptRevision はプロンプトの文面を表す短いハッシュ。
@@ -145,6 +175,20 @@ func TopicPromptRevision() string {
 		{TopicUpdate: true},
 		{TopicUpdate: true, Final: true},
 		{TopicUpdate: true, Title: "t", Topic: "p", Summary: board, NewLines: []Line{{At: "00:00:01", Text: "a"}, {Text: "b"}}},
+	} {
+		h.Write([]byte(BuildPrompt(in)))
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil)[:8])
+}
+
+// RewritePromptRevision は会議全体からの書き直し (summary.final) の文面のハッシュ。
+// 最終モデルを使う設定のときだけ指紋に入れる (使わない設定の指紋は変えない)。
+func RewritePromptRevision() string {
+	h := sha256.New()
+	for _, in := range []Input{
+		{Final: true, Rewrite: true},
+		{Final: true, Rewrite: true, NewLines: []Line{{At: "00:00:01", Text: "a"}, {Text: "b"}}},
 	} {
 		h.Write([]byte(BuildPrompt(in)))
 		h.Write([]byte{0})

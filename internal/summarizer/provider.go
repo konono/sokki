@@ -37,6 +37,9 @@ type Input struct {
 	// TopicUpdate は今の話題だけ更新する方式 (summary.update: topic) かどうか。
 	// 末尾の話題だけを書き直させ、それより前の話題は確定として参照用に渡す。
 	TopicUpdate bool
+	// Rewrite は会議全体の発言から会議ボードを作り直す (summary.final) かどうか。
+	// NewLines に会議全体の発言が入り、Summary は空。Final と一緒に立てる。
+	Rewrite bool
 }
 
 // Output は Provider が返す新しい会議ボード。

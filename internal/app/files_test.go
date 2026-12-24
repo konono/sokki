@@ -1066,3 +1066,25 @@ func TestSummaryFingerprintUnchangedWithoutFinal(t *testing.T) {
 		t.Error("timeout だけで指紋が変わった")
 	}
 }
+
+// 書き直しの文面を変えた版では、最終モデルを使う設定の完了版だけを作り直す。
+func TestRewritePromptChangeOnlyAffectsFinal(t *testing.T) {
+	orig := summaryRewriteRevision
+	t.Cleanup(func() { summaryRewriteRevision = orig })
+
+	plain := config.Default()
+	withFinal := config.Default()
+	withFinal.SummaryFinalProvider, withFinal.SummaryFinalModel = config.ProviderOMLX, "glimmer"
+	withFinal.SummaryFinalURL = "http://127.0.0.1:8000/v1"
+	if !withFinal.HasSummaryFinal() {
+		t.Fatal("最終モデルの設定になっていない")
+	}
+	p0, f0 := summaryFingerprint(plain), summaryFingerprint(withFinal)
+	summaryRewriteRevision = func() string { return "changed" }
+	if summaryFingerprint(plain) != p0 {
+		t.Error("最終モデルを使わない設定の指紋が書き直しの文面で変わった")
+	}
+	if summaryFingerprint(withFinal) == f0 {
+		t.Error("書き直しの文面を変えても最終モデルを使う設定の指紋が変わらない")
+	}
+}
