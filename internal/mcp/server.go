@@ -409,10 +409,7 @@ func (s *Server) getStatus(raw json.RawMessage) (any, error) {
 			}
 			out := recordPayload(recent)
 			out["running"] = false
-			out["summary"] = map[string]any{
-				"final_state": finalStateOf(recent),
-				"version":     recent.SummaryVersion,
-			}
+			out["summary"] = stoppedSummary(recent)
 			out["note"] = "録音中の会議はありません。直近の会議を返しています。"
 			return out, nil
 		}
@@ -424,10 +421,7 @@ func (s *Server) getStatus(raw json.RawMessage) (any, error) {
 	out := recordPayload(r)
 	out["running"] = r.Active()
 	// 停止後も案内どおり summary.final_state で結果を確認できるようにする。
-	out["summary"] = map[string]any{
-		"final_state": finalStateOf(r),
-		"version":     r.SummaryVersion,
-	}
+	out["summary"] = stoppedSummary(r)
 
 	overlayLive(r, out)
 	return out, nil
@@ -675,6 +669,19 @@ func (s *Server) stopSession(raw json.RawMessage) (any, error) {
 
 // AbsOutputDir は相対パスを基準ディレクトリで絶対パスにする。
 // finalStateOf は記録に残った最終要約の結果を返す。
+// stoppedSummary は停止後の記録から summary を組み立てる。最終モデルの準備状態
+// (final_readiness) は録音中だけ返し、記録には書き直しの結果だけを残す。
+func stoppedSummary(r *session.Record) map[string]any {
+	out := map[string]any{
+		"final_state": finalStateOf(r),
+		"version":     r.SummaryVersion,
+	}
+	if r.FinalRewrite != "" {
+		out["final_rewrite"] = r.FinalRewrite
+	}
+	return out
+}
+
 func finalStateOf(r *session.Record) string {
 	if r.FinalSummary == "" {
 		return "unknown"

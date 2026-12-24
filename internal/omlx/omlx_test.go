@@ -3,8 +3,10 @@ package omlx
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -98,5 +100,45 @@ func TestOverridesMatchOMLX(t *testing.T) {
 		if !seen {
 			t.Errorf("missing override for %s (it would be fetched with git)", name)
 		}
+	}
+}
+
+// Leftover caches of stopped sokki processes and the old default location are
+// removed; a running sokki's cache (and this process's) is kept.
+func TestCleanCaches(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("oMLX is macOS only; the process check uses Signal(0), which Windows does not support")
+	}
+	e := Env{Dir: filepath.Join(t.TempDir(), "omlx")}
+	mk := func(p string) {
+		if err := os.MkdirAll(filepath.Join(p, "0"), 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	legacy := filepath.Join(e.Home(), "cache")
+	dead := filepath.Join(e.sessionCaches(), "999999999-1234")
+	junk := filepath.Join(e.sessionCaches(), "notapid")
+	mine := filepath.Join(e.sessionCaches(), fmt.Sprintf("%d-5678", os.Getpid()))
+	parent := filepath.Join(e.sessionCaches(), fmt.Sprintf("%d-9012", os.Getppid()))
+	for _, p := range []string{legacy, dead, junk, mine, parent} {
+		mk(p)
+	}
+	e.cleanCaches()
+	for _, p := range []string{dead, junk} {
+		if _, err := os.Stat(p); !os.IsNotExist(err) {
+			t.Errorf("%s should be removed", p)
+		}
+	}
+	// An older sokki may still be serving from the shared legacy cache.
+	for _, p := range []string{legacy, mine, parent} {
+		if _, err := os.Stat(p); err != nil {
+			t.Errorf("%s should be kept: %v", p, err)
+		}
+	}
+	if !e.removeLegacyCache() || e.removeLegacyCache() {
+		t.Error("removeLegacyCache should remove the legacy cache once")
+	}
+	if !strings.HasPrefix(e.sessionCaches(), e.Home()+string(filepath.Separator)) {
+		t.Errorf("session caches %s must stay under the managed home", e.sessionCaches())
 	}
 }

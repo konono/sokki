@@ -1,5 +1,18 @@
 # Changelog
 
+## [1.1.0](https://github.com/konono/sokki/compare/v1.0.1...v1.1.0) (2026-12-21)
+
+
+### Features
+
+* add sokki-replay to inventory saved meetings and replay translation ([#32](https://github.com/konono/sokki/issues/32)) ([85808d6](https://github.com/konono/sokki/commit/85808d62502c0823ae828a5ed003588ffd673f52))
+* bound and clean the managed oMLX prefix cache ([#38](https://github.com/konono/sokki/issues/38)) ([8ebc15e](https://github.com/konono/sokki/commit/8ebc15ee5adc074ef4501174c554fb6c114809f1))
+* land [#35](https://github.com/konono/sokki/issues/35) and [#36](https://github.com/konono/sokki/issues/36) on main (blind translation pairs, PLaMo prompt format) ([#37](https://github.com/konono/sokki/issues/37)) ([efbec2d](https://github.com/konono/sokki/commit/efbec2d1b13b8b83c9a2a6bec227e63559937159))
+* replay the meeting board with a local model (sokki-replay board) ([#34](https://github.com/konono/sokki/issues/34)) ([cf5628f](https://github.com/konono/sokki/commit/cf5628faaee7f4638a59d0f36916354dd3ebfb4d))
+* show provisional translations of interim lines (translation.interim, experimental) ([#33](https://github.com/konono/sokki/issues/33)) ([ee494f7](https://github.com/konono/sokki/commit/ee494f72ca89c5e9c39bab90ec3f87b1f8c202eb))
+* summarize with a local oMLX server (llm.base_url) ([#31](https://github.com/konono/sokki/issues/31)) ([cb33867](https://github.com/konono/sokki/commit/cb33867b001ddd7bc2ae108f96b99df9efde2b28))
+* translate English to Japanese with a local LLM (oMLX), line by line ([#29](https://github.com/konono/sokki/issues/29)) ([649238f](https://github.com/konono/sokki/commit/649238f69c0eac4d8f25a30022a9cee3409ad604))
+
 ## [1.0.1](https://github.com/konono/sokki/compare/v1.0.0...v1.0.1) (2026-12-18)
 
 

@@ -90,6 +90,8 @@ type SummarySection struct {
 	MinInterval *strValue  `yaml:"min_interval"`
 	MaxInterval *strValue  `yaml:"max_interval"`
 	MaxChars    *intValue  `yaml:"max_chars"`
+	// Final は会議終了時だけに使う要約 (速報版と完成版を分けるとき)。
+	Final *SummaryFinalSection `yaml:"final"`
 }
 
 // TranslationSection configures optional live English-to-Japanese translation.
@@ -289,6 +291,11 @@ func (f *File) validate(path string) error {
 			}
 		}
 	}
+	if sm := f.Summary; sm != nil {
+		if err := sm.Final.validate(path); err != nil {
+			return err
+		}
+	}
 	// translation.mode: "" explicitly disables an inherited translation.
 	if tr := f.Translation; tr != nil {
 		for _, entry := range []struct {
@@ -430,6 +437,7 @@ func (f *File) Apply(cfg *Config) {
 		}
 		setDuration(sm.MinInterval, &cfg.SummaryMinWait)
 		setDuration(sm.MaxInterval, &cfg.SummaryMaxWait)
+		sm.Final.apply(cfg)
 	}
 	if tr := f.Translation; tr != nil {
 		setString(tr.Mode, &cfg.TranslateMode)

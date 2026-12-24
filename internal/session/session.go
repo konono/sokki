@@ -66,6 +66,9 @@ type Record struct {
 
 	// FinalSummary は終了時の最終要約の結果 (done / failed / timeout)。
 	FinalSummary string `json:"final_summary,omitempty"`
+	// FinalRewrite は最終モデル (summary.final) で会議全体を書き直した結果
+	// (done / failed / timeout)。最終モデルを使わない場合は空。
+	FinalRewrite string `json:"final_rewrite,omitempty"`
 
 	// Error は起動・実行に失敗した理由 (AI へ返す)。
 	Error string `json:"error,omitempty"`

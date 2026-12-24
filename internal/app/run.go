@@ -17,6 +17,7 @@ import (
 	"github.com/konono/sokki/internal/board"
 	"github.com/konono/sokki/internal/config"
 	"github.com/konono/sokki/internal/session"
+	"github.com/konono/sokki/internal/summarizer"
 	"github.com/konono/sokki/internal/transcript"
 	"github.com/konono/sokki/internal/translation"
 	"github.com/konono/sokki/internal/ui"
@@ -52,6 +53,9 @@ func Run(ctx context.Context, cfg config.Config, con *ui.Console) error {
 		return fail(err)
 	}
 	if err := cfg.ValidateLLM(); err != nil {
+		return fail(err)
+	}
+	if err := cfg.ValidateSummaryFinal(); err != nil {
 		return fail(err)
 	}
 	if err := cfg.ValidateTranslation(); err != nil {
@@ -220,6 +224,23 @@ func Run(ctx context.Context, cfg config.Config, con *ui.Console) error {
 				}
 			}()
 		}
+		if cfg.HasSummaryFinal() {
+			fp, fm, _ := cfg.SummaryFinalLLM()
+			if fp == "" {
+				fp = "command"
+			}
+			con.Info("最終モデル   : %s %s (会議終了時に会議全体を書き直す、上限 %v)", fp, fm, cfg.SummaryFinalLimit())
+			if ready := worker.FinalReadyDone(); ready != nil {
+				go func() {
+					<-ready
+					if st := worker.Status(); st.FinalReadiness == "ready" {
+						con.Info("最終モデル   : ready (%s)", fm)
+					} else {
+						con.Warn("最終モデル   : failed: %s (会議終了時に会議中の要約を保持)", st.FinalReadinessError)
+					}
+				}()
+			}
+		}
 		workerCtx, cancelWorker := context.WithCancel(context.Background())
 		defer cancelWorker()
 		go worker.Run(workerCtx)
@@ -253,7 +274,9 @@ func Run(ctx context.Context, cfg config.Config, con *ui.Console) error {
 	defer signal.Stop(sigs)
 	shutdownDone := make(chan struct{})
 	defer close(shutdownDone)
-	go announceShutdown(runCtx.Done(), sigs, shutdownDone, shutdownReminderGap, func(msg string) {
+	// 完成版の書き直し中だけ、Ctrl-C で書き直しを中止できるようにする。
+	skip := &skipHook{}
+	go announceShutdownSkippable(shutdownNotice, shutdownWaiting, runCtx.Done(), sigs, shutdownDone, shutdownReminderGap, skip, func(msg string) {
 		v.ClearInterim()
 		con.Info("%s", msg)
 	})
@@ -325,9 +348,34 @@ func Run(ctx context.Context, cfg config.Config, con *ui.Console) error {
 		if state == "failed" {
 			con.Warn("最終要約理由 : %s (未反映発言を保持)", worker.Status().LastError)
 		}
+		var rewrite summarizer.State
+		if worker.Status().FinalProvider != "" {
+			// 書き直しには数分かかることがある。裏で動かし続けることはせず、
+			// もう一度の Ctrl-C で書き直しだけを中止して速報版を残せるようにする。
+			con.Info("保存済み     : %s / %s (速報版)", writer.Path(), boards.MarkdownPath())
+			con.Info("完成版を作成中です (%s で会議全体を読み直し、上限 %v)。もう一度 Ctrl-C で中止し、速報版を残して終了します", worker.Status().FinalProvider, cfg.SummaryFinalLimit())
+			rewriteCtx, cancelRewrite := context.WithCancel(context.Background())
+			// 終了の合図が Ctrl-C (ctx は signal.NotifyContext) だったなら、その 1 件は
+			// sigs にも届いている。遅れて読まれても中止に使わない。
+			initial := 0
+			if ctx.Err() != nil {
+				initial = 1
+			}
+			skip.set(cancelRewrite, "完成版の作成を中止しました。速報版を残して終了します。", initial)
+			rewrite = worker.Rewrite(rewriteCtx)
+			skip.clear()
+			cancelRewrite()
+		}
+		if rewrite != "" {
+			con.Info("最終モデル   : %s", rewrite)
+			if rewrite != summarizer.StateDone {
+				con.Warn("最終モデル理由: %s (会議中の要約を保持)", worker.Status().RewriteError)
+			}
+		}
 		worker.CloseProvider()
 		if rec != nil {
 			rec.FinalSummary = string(state)
+			rec.FinalRewrite = string(rewrite)
 		}
 	}
 	if translator != nil {
