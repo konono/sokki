@@ -55,15 +55,17 @@ type openAIReply struct {
 
 // warm は 1 token だけ生成させてモデルを読み込ませる。上限で止まるのが正常。
 func (b *openAIBackend) warm(ctx context.Context) error {
-	_, err := b.chat(ctx, "OK", 1, false)
+	_, err := b.chat(ctx, "OK", 1, nil)
 	return err
 }
 
-func (b *openAIBackend) summarize(ctx context.Context, prompt string) (string, error) {
-	return b.chat(ctx, prompt, localTokenCap, true)
+func (b *openAIBackend) summarize(ctx context.Context, prompt string, schema map[string]any) (string, error) {
+	return b.chat(ctx, prompt, localTokenCap, schema)
 }
 
-func (b *openAIBackend) chat(ctx context.Context, prompt string, maxTokens int, summary bool) (string, error) {
+// chat は schema が nil ならモデルの読み込みだけ (warm)、あれば要約を頼む。
+func (b *openAIBackend) chat(ctx context.Context, prompt string, maxTokens int, schema map[string]any) (string, error) {
+	summary := schema != nil
 	body := map[string]any{
 		"model":    b.model,
 		"messages": []map[string]string{{"role": "user", "content": prompt}},
@@ -75,7 +77,7 @@ func (b *openAIBackend) chat(ctx context.Context, prompt string, maxTokens int, 
 	if summary {
 		body["response_format"] = map[string]any{
 			"type":        "json_schema",
-			"json_schema": map[string]any{"name": "meeting_board", "strict": true, "schema": boardSchema()},
+			"json_schema": map[string]any{"name": "meeting_board", "strict": true, "schema": schema},
 		}
 	}
 	data, err := json.Marshal(body)

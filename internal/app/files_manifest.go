@@ -322,8 +322,13 @@ func summaryFingerprint(cfg config.Config) string {
 		MaxChars             int
 		Prompt               string
 		Final                *finalFP `json:",omitempty"`
+		// Update は今の話題だけ更新する方式のときだけ入れる (既定の whole では指紋を変えない)。
+		Update string `json:",omitempty"`
 	}{Provider: cfg.SummaryProvider, Model: cfg.SummaryModel, Command: cfg.SummaryCommand, MaxChars: cfg.SummaryMaxChars,
 		Prompt: summaryPromptRevision()}
+	if cfg.SummaryUpdate == config.SummaryUpdateTopic {
+		v.Update = config.SummaryUpdateTopic + ":" + summarizer.TopicPromptRevision()
+	}
 	switch cfg.SummaryProvider {
 	case config.ProviderOllama:
 		v.URL = cfg.OllamaURL

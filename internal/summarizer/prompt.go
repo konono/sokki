@@ -1,10 +1,10 @@
 package summarizer
 
 import (
-	"math"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"math"
 	"strings"
 )
 
@@ -20,6 +20,9 @@ import (
 //   - 見出しごとの項目数 (2～6) と言い切りの文体を指示し、形式の例を付ける。
 //   - 確認事項は発言の後ろ (プロンプトの末尾) に置く。手前に置くより守られた。
 func BuildPrompt(in Input) string {
+	if in.TopicUpdate {
+		return buildTopicPrompt(in)
+	}
 	var b strings.Builder
 
 	b.WriteString("あなたは会議の書記です。会議の文字起こしを読み、会議ボードを更新します。\n\n")
@@ -158,6 +161,21 @@ func PromptRevision() string {
 	fin.Final = true
 	h := sha256.New()
 	for _, in := range []Input{{}, {Final: true}, rep, fin} {
+		h.Write([]byte(BuildPrompt(in)))
+		h.Write([]byte{0})
+	}
+	return hex.EncodeToString(h.Sum(nil)[:8])
+}
+
+// TopicPromptRevision は今の話題だけ更新する方式 (summary.update: topic) の文面のハッシュ。
+func TopicPromptRevision() string {
+	board := "■ a\n・1\n\n■ b\n・2\n\n■ c\n・3(表記要確認)"
+	h := sha256.New()
+	for _, in := range []Input{
+		{TopicUpdate: true},
+		{TopicUpdate: true, Final: true},
+		{TopicUpdate: true, Title: "t", Topic: "p", Summary: board, NewLines: []Line{{At: "00:00:01", Text: "a"}, {Text: "b"}}},
+	} {
 		h.Write([]byte(BuildPrompt(in)))
 		h.Write([]byte{0})
 	}

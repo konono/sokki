@@ -34,6 +34,9 @@ type Input struct {
 	MaxChars int
 	// Final は会議終了時の最終要約かどうか。
 	Final bool
+	// TopicUpdate は今の話題だけ更新する方式 (summary.update: topic) かどうか。
+	// 末尾の話題だけを書き直させ、それより前の話題は確定として参照用に渡す。
+	TopicUpdate bool
 	// Rewrite は会議全体の発言から会議ボードを作り直す (summary.final) かどうか。
 	// NewLines に会議全体の発言が入り、Summary は空。Final と一緒に立てる。
 	Rewrite bool
@@ -116,7 +119,7 @@ func (p *ExecProvider) Summarize(ctx context.Context, in Input) (Output, error) 
 		}
 		return Output{}, fmt.Errorf("要約コマンドが失敗しました: %s", msg)
 	}
-	out, err := ParseOutput(stdout.Bytes())
+	out, err := parseReply(in, stdout.Bytes())
 	if err != nil {
 		return Output{}, err
 	}
@@ -146,13 +149,30 @@ func ParseOutput(data []byte) (Output, error) {
 const maxEnvelopeDepth = 3
 
 func parseOutput(data []byte, depth int) (Output, error) {
+	candidate, err := unwrapReply(data, depth)
+	if err != nil {
+		return Output{}, err
+	}
+	var out Output
+	if err := json.Unmarshal(candidate, &out); err != nil {
+		return Output{}, fmt.Errorf("要約の応答を解釈できません: %w (%s)", err, preview(candidate))
+	}
+	if strings.TrimSpace(out.Summary) == "" && strings.TrimSpace(out.Topic) == "" {
+		return Output{}, fmt.Errorf("要約の応答が空です: %s", preview(candidate))
+	}
+	return out, nil
+}
+
+// unwrapReply は応答から要約の JSON オブジェクトを取り出す。CLI が包んだ形
+// (result に文字列で入る) は中身を取り出す。
+func unwrapReply(data []byte, depth int) ([]byte, error) {
 	raw := bytes.TrimSpace(data)
 	if len(raw) == 0 {
-		return Output{}, fmt.Errorf("要約の応答が空です")
+		return nil, fmt.Errorf("要約の応答が空です")
 	}
 	candidate := extractJSONObject(raw)
 	if candidate == nil {
-		return Output{}, fmt.Errorf("要約の応答に JSON が含まれません: %s", preview(raw))
+		return nil, fmt.Errorf("要約の応答に JSON が含まれません: %s", preview(raw))
 	}
 
 	// 包まれた形かどうかを先に見る。
@@ -166,25 +186,17 @@ func parseOutput(data []byte, depth int) (Output, error) {
 			if msg == "" {
 				msg = "原因不明"
 			}
-			return Output{}, fmt.Errorf("要約コマンドがエラーを返しました: %s", preview([]byte(msg)))
+			return nil, fmt.Errorf("要約コマンドがエラーを返しました: %s", preview([]byte(msg)))
 		}
 		if strings.TrimSpace(env.Result) != "" {
 			if depth >= maxEnvelopeDepth {
-				return Output{}, fmt.Errorf("要約の応答の入れ子が深すぎます")
+				return nil, fmt.Errorf("要約の応答の入れ子が深すぎます")
 			}
 			// result の中身を要約 JSON として読む。
-			return parseOutput([]byte(env.Result), depth+1)
+			return unwrapReply([]byte(env.Result), depth+1)
 		}
 	}
-
-	var out Output
-	if err := json.Unmarshal(candidate, &out); err != nil {
-		return Output{}, fmt.Errorf("要約の応答を解釈できません: %w (%s)", err, preview(candidate))
-	}
-	if strings.TrimSpace(out.Summary) == "" && strings.TrimSpace(out.Topic) == "" {
-		return Output{}, fmt.Errorf("要約の応答が空です: %s", preview(candidate))
-	}
-	return out, nil
+	return candidate, nil
 }
 
 // extractJSONObject は最初の対応の取れた JSON オブジェクトを返す。

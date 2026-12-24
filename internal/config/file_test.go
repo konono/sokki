@@ -917,3 +917,43 @@ func newSummaryFlagSet(defaults Config) (*flag.FlagSet, *Config) {
 	fs.StringVar(&cfg.SummaryModel, "summary-model", "", "")
 	return fs, cfg
 }
+
+// summary.update は whole / topic を受け付け、それ以外と空は読み込み時に弾くこと。
+func TestSummaryUpdateYAML(t *testing.T) {
+	cfg := Default()
+	if cfg.SummaryUpdate != SummaryUpdateWhole {
+		t.Fatalf("既定 = %q, want whole", cfg.SummaryUpdate)
+	}
+	mustLoad(t, "summary:\n  update: \" topic \"\n").Apply(&cfg)
+	if cfg.SummaryUpdate != SummaryUpdateTopic {
+		t.Fatalf("summary.update = %q, want topic", cfg.SummaryUpdate)
+	}
+	for _, body := range []string{"summary:\n  update: partial\n", "summary:\n  update: \"\"\n", "summary:\n  update: null\n"} {
+		_, err := Load(writeConfig(t, body), true)
+		if err == nil || !strings.Contains(err.Error(), "summary.update") {
+			t.Errorf("%q: err = %v", body, err)
+		}
+	}
+}
+
+// 明示した --summary-update は YAML より優先されること。
+func TestExplicitSummaryUpdateFlagBeatsYAML(t *testing.T) {
+	defaults := Default()
+	fs, parsed := newSummaryFlagSet(defaults)
+	fs.StringVar(&parsed.SummaryUpdate, "summary-update", defaults.SummaryUpdate, "")
+	if err := fs.Parse([]string{"--summary-update", "whole"}); err != nil {
+		t.Fatal(err)
+	}
+	got := Resolve(defaults, *parsed, fs, mustLoad(t, "summary:\n  update: topic\n"))
+	if got.SummaryUpdate != SummaryUpdateWhole {
+		t.Errorf("summary update = %q, want whole", got.SummaryUpdate)
+	}
+	fs2, parsed2 := newSummaryFlagSet(defaults)
+	fs2.StringVar(&parsed2.SummaryUpdate, "summary-update", defaults.SummaryUpdate, "")
+	if err := fs2.Parse(nil); err != nil {
+		t.Fatal(err)
+	}
+	if got := Resolve(defaults, *parsed2, fs2, mustLoad(t, "summary:\n  update: topic\n")); got.SummaryUpdate != SummaryUpdateTopic {
+		t.Errorf("フラグ無しで YAML が効かない: %q", got.SummaryUpdate)
+	}
+}

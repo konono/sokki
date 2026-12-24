@@ -124,6 +124,9 @@ type Config struct {
 	SummaryMinWait  time.Duration
 	SummaryMaxWait  time.Duration
 	SummaryMaxChars int
+	// SummaryUpdate は会議中の更新のしかた (summary.update)。whole は毎回会議ボード全体を
+	// 書き直す (既定)、topic は今の話題だけを書き直す。
+	SummaryUpdate string
 	// 会議終了時だけに使う要約 (summary.final)。SummaryFinalProvider か
 	// SummaryFinalCommand があれば、会議終了時に会議全体を読み直して書き直す。
 	SummaryFinalProvider string
@@ -202,6 +205,7 @@ func Default() Config {
 		SummaryMinWait:    90 * time.Second,
 		SummaryMaxWait:    180 * time.Second,
 		SummaryMaxChars:   2000,
+		SummaryUpdate:     SummaryUpdateWhole,
 		ServerBin:         "whisper-server",
 		// 既定の音声認識は Cohere Transcribe 2 (sokki setup で用意する)。
 		// 確定処理は Cohere に合った whole (DefaultFinalStrategy)。

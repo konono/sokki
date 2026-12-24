@@ -24,7 +24,8 @@ type localBackend interface {
 	// warm はモデルを読み込ませる (起動時と保持更新で呼ぶ)。
 	warm(ctx context.Context) error
 	// summarize はプロンプトを送り、モデルの本文 (JSON 文字列) を返す。
-	summarize(ctx context.Context, prompt string) (string, error)
+	// schema は構造化出力に渡す応答の形。
+	summarize(ctx context.Context, prompt string, schema map[string]any) (string, error)
 	closeIdle()
 }
 
@@ -204,16 +205,17 @@ func (p *LocalProvider) Summarize(ctx context.Context, in Input) (Output, error)
 	requestCtx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	p.requestMu.Lock()
-	text, err := p.backend.summarize(requestCtx, BuildPrompt(in))
+	text, err := p.backend.summarize(requestCtx, BuildPrompt(in), replySchema(in))
 	p.requestMu.Unlock()
 	if err != nil {
 		return Output{}, err
 	}
-	out, err := ParseOutput([]byte(text))
+	out, err := parseReply(in, []byte(text))
 	if err != nil {
 		return Output{}, err
 	}
-	if strings.TrimSpace(out.Topic) == "" || strings.TrimSpace(out.Summary) == "" {
+	// 今の話題だけ更新する方式では topic が空でもよい (前の値を保つ)。
+	if (!in.TopicUpdate && strings.TrimSpace(out.Topic) == "") || strings.TrimSpace(out.Summary) == "" {
 		return Output{}, fmt.Errorf("%s 要約の topic または summary が空です", label)
 	}
 	return out, nil
