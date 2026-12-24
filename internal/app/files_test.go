@@ -243,6 +243,34 @@ func TestSettingChangeRedoes(t *testing.T) {
 	}
 }
 
+// 要約プロンプトの文面を変えた版では、完了済みの要約を作り直す。同じ文面なら飛ばす。
+func TestSummaryPromptChangeRedoes(t *testing.T) {
+	orig := summaryPromptRevision
+	t.Cleanup(func() { summaryPromptRevision = orig })
+	summaryPromptRevision = func() string { return "old" }
+
+	e := newTestEnv(t)
+	e.media("a.wav", "A")
+	if rep, err := e.run(context.Background(), FileOptions{Summary: true}); err != nil || rep.Done != 1 {
+		t.Fatalf("旧プロンプトでの初回 rep=%+v err=%v", rep, err)
+	}
+	if rep, _ := e.run(context.Background(), FileOptions{Summary: true}); rep.Skipped != 1 {
+		t.Fatalf("同じプロンプトなのに作り直した: %+v", rep)
+	}
+
+	summaryPromptRevision = orig
+	if rep, _ := e.run(context.Background(), FileOptions{Summary: true}); rep.Done != 1 {
+		t.Fatalf("プロンプトが変わったのに作り直さない: %+v", rep)
+	}
+	if rep, _ := e.run(context.Background(), FileOptions{Summary: true}); rep.Skipped != 1 {
+		t.Fatalf("今のプロンプトで完了済みなのに作り直した: %+v", rep)
+	}
+	// 要約を求めない実行では、要約付きの完了版をそのまま飛ばす。
+	if rep, _ := e.run(context.Background(), FileOptions{}); rep.Skipped != 1 {
+		t.Fatalf("要約を求めない実行で作り直した: %+v", rep)
+	}
+}
+
 // 認識に失敗したファイルは完了にせず、次の実行で飛ばさない。
 func TestFailedRecognitionIsNotSkipped(t *testing.T) {
 	e := newTestEnv(t)
@@ -1008,7 +1036,9 @@ func TestSummaryFingerprintUnchangedWithoutFinal(t *testing.T) {
 		Provider, Model, URL string
 		Command              []string
 		MaxChars             int
-	}{Provider: cfg.SummaryProvider, Model: cfg.SummaryModel, URL: cfg.SummaryBaseURL, MaxChars: cfg.SummaryMaxChars})
+		Prompt               string
+	}{Provider: cfg.SummaryProvider, Model: cfg.SummaryModel, URL: cfg.SummaryBaseURL, MaxChars: cfg.SummaryMaxChars,
+		Prompt: summaryPromptRevision()})
 	if got := summaryFingerprint(cfg); got != legacy {
 		t.Error("最終モデルを使わない設定の指紋が変わった (既存の完了版を作り直してしまう)")
 	}

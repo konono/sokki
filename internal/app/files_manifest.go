@@ -18,6 +18,7 @@ import (
 
 	"github.com/konono/sokki/internal/config"
 	"github.com/konono/sokki/internal/omlx"
+	"github.com/konono/sokki/internal/summarizer"
 )
 
 // manifestName は保存先に置く、処理済みファイルの記録。
@@ -298,7 +299,11 @@ func recognitionFingerprint(cfg config.Config, modelPath string) string {
 	return hashJSON(v)
 }
 
+// summaryPromptRevision は要約プロンプトの文面のハッシュ (テストで差し替える)。
+var summaryPromptRevision = summarizer.PromptRevision
+
 // summaryFingerprint は要約の結果に効く設定のハッシュ。
+// プロンプトの文面も含め、文面を変えた版では完了済みの要約を作り直す。
 func summaryFingerprint(cfg config.Config) string {
 	// Final は最終モデル (summary.final) を使うときだけ入れる。使わない設定の
 	// 指紋は従来と同じに保ち、既存の処理済みファイルを作り直さない。
@@ -311,8 +316,10 @@ func summaryFingerprint(cfg config.Config) string {
 		Provider, Model, URL string
 		Command              []string
 		MaxChars             int
+		Prompt               string
 		Final                *finalFP `json:",omitempty"`
-	}{Provider: cfg.SummaryProvider, Model: cfg.SummaryModel, Command: cfg.SummaryCommand, MaxChars: cfg.SummaryMaxChars}
+	}{Provider: cfg.SummaryProvider, Model: cfg.SummaryModel, Command: cfg.SummaryCommand, MaxChars: cfg.SummaryMaxChars,
+		Prompt: summaryPromptRevision()}
 	switch cfg.SummaryProvider {
 	case config.ProviderOllama:
 		v.URL = cfg.OllamaURL
