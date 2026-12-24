@@ -15,7 +15,7 @@ import (
 // NewOMLXProvider は起動済みの OpenAI 互換サーバー (oMLX など、loopback のみ) の
 // {baseURL}/chat/completions で要約する provider を作る。思考 (reasoning) は無効にし、
 // 会議ボードの JSON の形を構造化出力で指定する。
-func NewOMLXProvider(model, baseURL string) (*LocalProvider, error) {
+func NewOMLXProvider(model, baseURL string, opts ...LocalOption) (*LocalProvider, error) {
 	model = strings.TrimSpace(model)
 	if model == "" {
 		return nil, fmt.Errorf("oMLX 要約にはモデル ID が必要です (llm.model か --llm-model で指定。/v1/models の id)")
@@ -27,11 +27,12 @@ func NewOMLXProvider(model, baseURL string) (*LocalProvider, error) {
 	if err != nil {
 		return nil, err
 	}
+	o := applyLocalOptions(opts)
 	b := &openAIBackend{
 		endpoint: strings.TrimRight(u.String(), "/") + "/chat/completions",
-		model:    model, client: localhttp.Client(localStartupLimit),
+		model:    model, client: localhttp.Client(o.clientTimeout()),
 	}
-	return newLocalProvider("omlx", b), nil
+	return newLocalProvider("omlx", b, o), nil
 }
 
 type openAIBackend struct {

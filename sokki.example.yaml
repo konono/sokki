@@ -132,6 +132,15 @@ summary:
   # 長さは会議の内容に合わせて AI が決めます。
   # max_chars: 2000
 
+  # 会議終了時だけ別の AI で会議全体を読み直して書き直す (速報版と完成版)。
+  # 省略時は会議中と同じ AI が最終要約まで行う (従来どおり)。
+  # 詳細: docs/ai.md#summary-final
+  # final:
+  #   provider: omlx            # claude / ollama / omlx (任意のコマンドは command)
+  #   model: Muse-Glimmer-1.5-30B-MLX-4bit
+  #   base_url: http://127.0.0.1:8000/v1   # ollama / omlx 用。省略時は共通設定
+  #   timeout: 10m              # 書き直し 1 回の上限 (既定 10m)
+
 # 英語会議の原文を保持しつつ、日本語訳を別ファイルとログに表示する場合だけ有効化。
 # translation:
 #   mode: en-ja

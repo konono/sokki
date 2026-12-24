@@ -20,6 +20,8 @@ const (
 	StateDone     State = "done"
 	StatePending  State = "pending"
 	StateTimeout  State = "timeout"
+	// StateCanceled は利用者が最終モデルの書き直しを中止した (会議中の要約を保持)。
+	StateCanceled State = "canceled"
 )
 
 // ErrVersionConflict は公開しようとした版が古い場合に返す。
@@ -49,6 +51,12 @@ type Source interface {
 	// 版が進んでいれば ErrVersionConflict を返す。
 	// title が空なら現在のタイトルを保つ。
 	PublishSummary(title, topic, summary string, appliedThrough, base int) error
+}
+
+// TranscriptSource は会議全体の確定発言も返せる Source。
+// 最終モデルで会議全体を読み直して書き直す (Rewrite) ときに使う。
+type TranscriptSource interface {
+	SummaryTranscript() []Line
 }
 
 // Config はワーカーの設定値。
@@ -91,6 +99,13 @@ type Status struct {
 	LastError      string    `json:"last_error,omitempty"`
 	Failures       int       `json:"consecutive_failures"`
 	FinalState     State     `json:"final_state,omitempty"`
+	// 以下は最終モデル (summary.final) を使う場合だけ埋まる。
+	// 会議終了時に会議全体を読み直して会議ボードを書き直した結果。
+	FinalProvider       string `json:"final_provider,omitempty"`
+	FinalReadiness      string `json:"final_readiness,omitempty"`
+	FinalReadinessError string `json:"final_readiness_error,omitempty"`
+	RewriteState        State  `json:"final_rewrite,omitempty"`
+	RewriteError        string `json:"final_rewrite_error,omitempty"`
 }
 
 type readinessProvider interface {
@@ -109,6 +124,10 @@ type Worker struct {
 	provider Provider
 	cfg      Config
 	now      func() time.Time
+
+	// finalProvider は会議終了時に会議全体を書き直す provider (nil なら使わない)。
+	finalProvider Provider
+	finalTimeout  time.Duration
 
 	mu       sync.Mutex
 	status   Status
@@ -150,6 +169,13 @@ func (w *Worker) Status() Status {
 		s.Readiness, err = p.Readiness()
 		if err != nil {
 			s.ReadinessError = err.Error()
+		}
+	}
+	if p, ok := w.finalProvider.(readinessProvider); ok {
+		var err error
+		s.FinalReadiness, err = p.Readiness()
+		if err != nil {
+			s.FinalReadinessError = err.Error()
 		}
 	}
 
@@ -212,6 +238,30 @@ func (w *Worker) CloseProvider() {
 	if p, ok := w.provider.(readinessProvider); ok {
 		p.Close()
 	}
+	if p, ok := w.finalProvider.(readinessProvider); ok {
+		p.Close()
+	}
+}
+
+// SetFinalProvider は、会議終了時に会議全体を読み直して会議ボードを書き直す
+// provider と、その 1 回の上限を設定する。Run より前に呼ぶ。
+// 会議中の更新は従来の provider が行い (速報版)、これは最後の 1 回だけ使う (完成版)。
+func (w *Worker) SetFinalProvider(p Provider, timeout time.Duration) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.finalProvider = p
+	w.finalTimeout = timeout
+	if p != nil {
+		w.status.FinalProvider = p.Name()
+	}
+}
+
+// FinalReadyDone は最終モデルの背景準備が終わると閉じる (CLI の provider や未設定なら nil)。
+func (w *Worker) FinalReadyDone() <-chan struct{} {
+	if p, ok := w.finalProvider.(readinessProvider); ok {
+		return p.ReadyDone()
+	}
+	return nil
 }
 
 // shouldRun は更新すべきかを判定する。
@@ -398,6 +448,104 @@ func (w *Worker) Final(ctx context.Context) State {
 	}
 	w.status.FinalState = state
 	return state
+}
+
+// Rewrite は最終モデル (SetFinalProvider) で会議全体を読み直し、会議ボードを
+// 書き直す。最終モデルが無ければ何もせず "" を返す。Stop と Final の後に呼ぶ。
+//
+// 失敗しても会議ボードは直前の版 (速報版) のまま残る。成功した場合も、
+// 直前の版は会議ボードの履歴 (.history.md) に残る。
+func (w *Worker) Rewrite(ctx context.Context) State {
+	w.mu.Lock()
+	p, timeout := w.finalProvider, w.finalTimeout
+	w.mu.Unlock()
+	if p == nil {
+		return ""
+	}
+	ts, ok := w.src.(TranscriptSource)
+	if !ok {
+		return w.rewriteFail(fmt.Errorf("会議全体の発言を読めないため書き直しません"), StateFailed)
+	}
+	lines := ts.SummaryTranscript()
+	if len(lines) == 0 {
+		w.setRewrite(StateDone, "")
+		return StateDone
+	}
+	if timeout <= 0 {
+		timeout = 60 * time.Second
+	}
+	ctx, cancel := context.WithTimeout(ctx, timeout)
+	defer cancel()
+
+	if rp, ok := p.(readinessProvider); ok {
+		// 起動に時間のかかる大きいモデルは、録音中に準備が終わっていないことがある。
+		// 上限の範囲で準備を待つ。
+		select {
+		case <-rp.ReadyDone():
+		case <-ctx.Done():
+		}
+		rp.StopBackground()
+		if ready, err := rp.Readiness(); ready != "ready" {
+			if err == nil {
+				err = fmt.Errorf("最終モデルの準備が終わらないため書き直しません")
+			}
+			return w.rewriteFail(err, timeoutState(ctx))
+		}
+	}
+
+	snap := w.src.SummarySnapshot()
+	w.setRewrite(StateRunning, "")
+	out, err := p.Summarize(ctx, Input{NewLines: lines, MaxChars: w.cfg.MaxChars, Final: true})
+	if err == nil {
+		// 会議全体からの書き直しなので、既存比で短くなっても止めない
+		// (直前の版は履歴に残る)。空の応答だけ弾く。
+		err = CheckOutput("", out, 0)
+	}
+	if err != nil {
+		return w.rewriteFail(err, timeoutState(ctx))
+	}
+	title := strings.TrimSpace(out.Title)
+	if title == "" {
+		title = snap.Title
+	}
+	topic := strings.TrimSpace(out.Topic)
+	if topic == "" {
+		topic = snap.Topic
+	}
+	applied := snap.Total
+	if n := len(lines); n > applied {
+		applied = n
+	}
+	if err := w.src.PublishSummary(title, topic, out.Summary, applied, snap.Version); err != nil {
+		return w.rewriteFail(fmt.Errorf("書き直しを反映できません: %w", err), StateFailed)
+	}
+	w.mu.Lock()
+	w.status.Version = snap.Version + 1
+	w.status.UpdatedAt = w.now()
+	w.status.RewriteState, w.status.RewriteError = StateDone, ""
+	w.mu.Unlock()
+	return StateDone
+}
+
+func timeoutState(ctx context.Context) State {
+	switch ctx.Err() {
+	case context.DeadlineExceeded:
+		return StateTimeout
+	case context.Canceled:
+		return StateCanceled
+	}
+	return StateFailed
+}
+
+func (w *Worker) rewriteFail(err error, st State) State {
+	w.setRewrite(st, err.Error())
+	return st
+}
+
+func (w *Worker) setRewrite(st State, msg string) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.status.RewriteState, w.status.RewriteError = st, msg
 }
 
 func (w *Worker) setFinal(s State) {
