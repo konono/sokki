@@ -71,6 +71,8 @@ type Config struct {
 	// MinShrinkRatio は、新しい要約が既存比でこの割合を下回ったら
 	// 反映しない (過去の要点を落とす事故を防ぐ)。0 で無効。
 	MinShrinkRatio float64
+	// TopicUpdate は会議中の更新で今の話題だけを書き直させる (summary.update: topic)。
+	TopicUpdate bool
 }
 
 // DefaultConfig は合意済みの初期値を返す。
@@ -313,12 +315,13 @@ func (w *Worker) runOnce(ctx context.Context, final bool) {
 	w.mu.Unlock()
 
 	out, err := w.provider.Summarize(ctx, Input{
-		Title:    snap.Title,
-		Topic:    snap.Topic,
-		Summary:  snap.Summary,
-		NewLines: snap.Lines,
-		MaxChars: w.cfg.MaxChars,
-		Final:    final,
+		Title:       snap.Title,
+		Topic:       snap.Topic,
+		Summary:     snap.Summary,
+		NewLines:    snap.Lines,
+		MaxChars:    w.cfg.MaxChars,
+		Final:       final,
+		TopicUpdate: w.cfg.TopicUpdate,
 	})
 	if err != nil {
 		w.fail(err)

@@ -592,6 +592,7 @@ func registerRecognitionFlags(fs *flag.FlagSet, cfg *config.Config) {
 		"自動要約に使う AI (claude / ollama / omlx。その他は summary.command で指定)")
 	fs.StringVar(&cfg.SummaryModel, "summary-model", "", "自動要約のモデル (省略時は CLI の既定)")
 	fs.StringVar(&cfg.OllamaURL, "summary-ollama-url", cfg.OllamaURL, "要約用の既存 Ollama server URL (loopback のみ)")
+	fs.StringVar(&cfg.SummaryUpdate, "summary-update", cfg.SummaryUpdate, "会議中の要約の更新: whole (毎回全体を書き直す) / topic (今の話題だけ。遅いローカルモデル向け)")
 	fs.StringVar(&cfg.TranslateMode, "translate", "", "ライブ翻訳: en-ja (既定: 無効)")
 	fs.StringVar(&cfg.SummaryProvider, "llm-provider", cfg.SummaryProvider, "要約と翻訳に共通の AI (claude / ollama / omlx)")
 	fs.StringVar(&cfg.SummaryModel, "llm-model", "", "要約と翻訳に共通のモデル")

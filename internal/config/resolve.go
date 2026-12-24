@@ -27,6 +27,7 @@ var yamlBackedFlags = map[string]func(dst, src *Config){
 	"summary-provider":     func(dst, src *Config) { dst.SummaryProvider = src.SummaryProvider },
 	"summary-model":        func(dst, src *Config) { dst.SummaryModel = src.SummaryModel },
 	"summary-ollama-url":   func(dst, src *Config) { dst.OllamaURL = src.OllamaURL },
+	"summary-update":       func(dst, src *Config) { dst.SummaryUpdate = src.SummaryUpdate },
 	"translate":            func(dst, src *Config) { dst.TranslateMode = src.TranslateMode },
 	"llm-provider":         func(dst, src *Config) { dst.SummaryProvider = src.SummaryProvider },
 	"llm-model":            func(dst, src *Config) { dst.SummaryModel = src.SummaryModel },

@@ -40,7 +40,7 @@ var recordingFlagGroups = []flagGroup{
 	{"表示", []string{"interim", "interim-after", "interim-interval", "board"}},
 	{"AI 連携・要約・翻訳", []string{
 		"pane-role", "session-id", "mux-session",
-		"auto-summary", "summary-provider", "summary-model", "summary-ollama-url",
+		"auto-summary", "summary-provider", "summary-model", "summary-ollama-url", "summary-update",
 		"translate", "llm-provider", "llm-model", "llm-ollama-url", "llm-base-url",
 		"translation-provider", "translation-model", "translation-base-url", "translation-strategy", "translation-prompt-format", "translation-interim",
 	}},
