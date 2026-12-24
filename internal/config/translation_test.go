@@ -4,6 +4,7 @@ import (
 	"flag"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -391,12 +392,20 @@ func TestTranslationModelDirResolution(t *testing.T) {
 // another model without its own trust_remote_code must not run that model's
 // code. The same model, or an explicit value in the layer, keeps the setting.
 func TestTrustRemoteCodeFollowsModelDir(t *testing.T) {
+	// model_dir is absolute in the OS's own form (C:\models\... on Windows), as the loader cleans it.
+	base := string(filepath.Separator) + "models"
+	if runtime.GOOS == "windows" {
+		base = `C:\models`
+	}
+	A, B, C := filepath.Join(base, "A", "plamo"), filepath.Join(base, "B", "plamo"), filepath.Join(base, "C", "plamo")
+	paths := strings.NewReplacer("/models/A/plamo", A, "/models/B/plamo", B, "/models/C/plamo", C)
 	root := "transcription:\n  language: en\ntranslation:\n  mode: en-ja\n  provider: omlx\n  model_dir: /models/A/plamo\n  trust_remote_code: true\nprofile:\n" +
 		"  other:\n    translation:\n      model_dir: /models/B/plamo\n" +
 		"  other_trusted:\n    translation:\n      model_dir: /models/B/plamo\n      trust_remote_code: true\n" +
 		"  same:\n    translation:\n      model_dir: /models/A/plamo\n" +
 		"  switch:\n    translation:\n      provider: ollama\n      model: m\n" +
 		"  back:\n    llm:\n      provider: ollama\n      model: q\n    translation:\n      provider: omlx\n      model_dir: /models/B/plamo\n"
+	root = paths.Replace(root)
 	cases := []struct {
 		profile string
 		args    []string
@@ -414,6 +423,10 @@ func TestTrustRemoteCodeFollowsModelDir(t *testing.T) {
 		{"", []string{"--translation-model-dir", "/models/A/plamo"}, "/models/A/plamo", true},
 	}
 	for _, tc := range cases {
+		tc.dir = paths.Replace(tc.dir)
+		for i := range tc.args {
+			tc.args[i] = paths.Replace(tc.args[i])
+		}
 		cfg := resolveTranslation(t, tc.args, root, tc.profile)
 		if cfg.TranslateModelDir != tc.dir || cfg.TranslateTrustRemoteCode != tc.trust {
 			t.Errorf("profile %q args %v: dir %q trust %v, want %q %v", tc.profile, tc.args, cfg.TranslateModelDir, cfg.TranslateTrustRemoteCode, tc.dir, tc.trust)
