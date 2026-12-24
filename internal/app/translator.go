@@ -24,7 +24,26 @@ func newTranslator(cfg config.Config, path string, onUpdate func(translation.Uni
 	if cfg.TranslateInterim && cfg.InterimTranslationProblem() == "" {
 		o.OnInterim = onInterim
 	}
-	if provider == config.ProviderOMLX && url == "" {
+	if provider == config.ProviderOMLX && url == "" && cfg.TranslateModelDir != "" {
+		// 自分で取得したモデル (PLaMo など) を sokki が起動する oMLX に載せる。
+		m := omlx.Model{Dir: cfg.TranslateModelDir, TrustRemoteCode: cfg.TranslateTrustRemoteCode}
+		env, err := omlx.DefaultEnv()
+		if err == nil {
+			err = env.CheckModel(m, cfg.TranslatePromptFormat == config.TranslatePromptPLaMo)
+		}
+		if err != nil {
+			return nil, translatorLabel(provider, model, cfg.TranslateStrategy),
+				fmt.Errorf("%w\n対処: sokki setup --omlx (PLaMo は --plamo も) を実行し、translation.model_dir を確かめてください", err)
+		}
+		o.Model = m.ID()
+		o.Launch = func(ctx context.Context) (string, func(), error) {
+			s, err := env.StartModel(ctx, m)
+			if err != nil {
+				return "", nil, err
+			}
+			return s.BaseURL, s.Close, nil
+		}
+	} else if provider == config.ProviderOMLX && url == "" {
 		env, err := omlx.DefaultEnv()
 		if err == nil {
 			err = env.Check()

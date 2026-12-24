@@ -288,6 +288,10 @@ func recognitionFingerprint(cfg config.Config, modelPath string) string {
 			if model == "" {
 				v.TranslateModel = omlx.ModelID + "@" + omlx.ModelRevision
 			}
+			if cfg.TranslateModelDir != "" {
+				// 自分で取得したモデル。差し替えも検出できるよう、パスと更新時刻を含める。
+				v.TranslateModel = model + "@" + cfg.TranslateModelDir + " " + pathStamp(filepath.Join(cfg.TranslateModelDir, "config.json"))
+			}
 		}
 		if cfg.TranslateStrategy != config.TranslateStrategyPair {
 			v.TranslateStrategy = cfg.TranslateStrategy

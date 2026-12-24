@@ -175,8 +175,11 @@ summary:
 #   # 自分で常駐させた oMLX を使う場合は base_url と model (/v1/models の id) を書く。
 #   # base_url: http://127.0.0.1:8000/v1
 #   # model: gemma-4-e2b-it-4bit
-#   # prompt_format: plamo   # 自分の oMLX で PLaMo Translate を使うとき (base_url 必須。sokki は PLaMo を取得しない。
-#   #                        # PLaMo Community License に従う。docs/usage.md#translation-plamo)
+#   # PLaMo Translate を使うとき (sokki は PLaMo を取得しない。PLaMo Community License に従う。
+#   # docs/usage.md#translation-plamo)。自分で取得したモデルを sokki が起動する oMLX に載せる:
+#   # model_dir: ~/models/plamo-3-translate-2b-MLX-4bit   # base_url とは併用不可
+#   # prompt_format: plamo
+#   # trust_remote_code: true   # モデル同梱の Python コードを実行する。PLaMo に必要 (sokki setup --omlx --plamo も)
 # provider を共通設定と変えた場合、llm.model は翻訳に引き継がない。
 
 output:

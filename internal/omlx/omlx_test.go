@@ -142,3 +142,123 @@ func TestCleanCaches(t *testing.T) {
 		t.Errorf("session caches %s must stay under the managed home", e.sessionCaches())
 	}
 }
+
+// Each server for a user model (translation.model_dir) gets its own model dir
+// and settings home: two servers for same-named models in different places, or
+// with different trust_remote_code, never touch each other, nor Gemma's home.
+func TestPrepareRunIsolatesServers(t *testing.T) {
+	if !Supported() {
+		t.Skip("oMLX is Apple Silicon only")
+	}
+	e := Env{Dir: t.TempDir()}
+	mk := func() string {
+		d := filepath.Join(t.TempDir(), "plamo-3-translate-2b-MLX-4bit")
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	a, b := Model{Dir: mk(), TrustRemoteCode: true}, Model{Dir: mk()}
+	runA, err := e.prepareRun(a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runB, err := e.prepareRun(b)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runA == runB {
+		t.Fatal("servers share a directory")
+	}
+	for _, c := range []struct {
+		run   string
+		m     Model
+		trust bool
+	}{{runA, a, true}, {runB, b, false}} {
+		if got, err := os.Readlink(filepath.Join(c.run, "models", c.m.ID())); err != nil || got != c.m.Dir {
+			t.Fatalf("link = %q, %v", got, err)
+		}
+		var doc struct {
+			Version int                       `json:"version"`
+			Models  map[string]map[string]any `json:"models"`
+		}
+		data, _ := os.ReadFile(filepath.Join(c.run, "home", "model_settings.json"))
+		if err := json.Unmarshal(data, &doc); err != nil {
+			t.Fatal(err)
+		}
+		if doc.Version != settingsVersion || len(doc.Models) != 1 || doc.Models[c.m.ID()]["trust_remote_code"] != c.trust {
+			t.Fatalf("settings = %s", data)
+		}
+		if strings.HasPrefix(c.run, e.Home()+string(filepath.Separator)) {
+			t.Fatalf("run %s must be apart from the managed home", c.run)
+		}
+	}
+	if _, err := e.prepareRun(Model{Dir: "relative/plamo"}); err == nil {
+		t.Fatal("relative dir: want error")
+	}
+}
+
+// A run directory left by a sokki that is gone is removed at the next start;
+// those of running processes (this one) stay.
+func TestPrepareRunCleansStaleRuns(t *testing.T) {
+	if !Supported() {
+		t.Skip("oMLX is Apple Silicon only")
+	}
+	e := Env{Dir: t.TempDir()}
+	dead := filepath.Join(e.userModels(), "999999999-abc")
+	if err := os.MkdirAll(dead, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	d := filepath.Join(t.TempDir(), "m")
+	if err := os.MkdirAll(d, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	mine, err := e.prepareRun(Model{Dir: d})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := e.prepareRun(Model{Dir: d}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(dead); !os.IsNotExist(err) {
+		t.Fatalf("stale run kept: %v", err)
+	}
+	if _, err := os.Stat(mine); err != nil {
+		t.Fatalf("own run removed: %v", err)
+	}
+}
+
+func TestCheckModelNeedsNumbaForPLaMo(t *testing.T) {
+	if !Supported() {
+		t.Skip("oMLX is Apple Silicon only")
+	}
+	e := Env{Dir: t.TempDir()}
+	writeReady(t, e, ModelRevision)
+	dir := filepath.Join(t.TempDir(), "plamo")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	m := Model{Dir: dir}
+	if err := e.CheckModel(m, false); err == nil || !strings.Contains(err.Error(), "config.json") {
+		t.Fatalf("no config.json: err = %v", err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "config.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.CheckModel(m, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.CheckModel(m, true); err == nil || !strings.Contains(err.Error(), "--plamo") {
+		t.Fatalf("no numba: err = %v", err)
+	}
+	numba := filepath.Join(e.venv(), "lib", "python3.12", "site-packages", "numba", "__init__.py")
+	if err := os.MkdirAll(filepath.Dir(numba), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(numba, nil, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := e.CheckModel(m, true); err != nil {
+		t.Fatal(err)
+	}
+}

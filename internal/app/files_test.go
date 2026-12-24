@@ -789,6 +789,34 @@ func TestRecognitionFingerprintCoversPromptFormat(t *testing.T) {
 	}
 }
 
+// 自分で取得したモデル (translation.model_dir) を変えたら作り直す。同じ名前の別の場所も別物。
+func TestRecognitionFingerprintCoversModelDir(t *testing.T) {
+	mk := func(name string) string {
+		d := filepath.Join(t.TempDir(), name)
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(d, "config.json"), []byte("{}"), 0o644); err != nil {
+			t.Fatal(err)
+		}
+		return d
+	}
+	base := config.Default()
+	base.Language, base.TranslateMode, base.TranslateProvider = "en", "en-ja", config.ProviderOMLX
+	managed := recognitionFingerprint(base, "/m")
+	a := base
+	a.TranslateModelDir = mk("plamo")
+	fa := recognitionFingerprint(a, "/m")
+	if fa == managed {
+		t.Error("model_dir が指紋に入らない")
+	}
+	b := base
+	b.TranslateModelDir = mk("plamo")
+	if recognitionFingerprint(b, "/m") == fa {
+		t.Error("同じ名前の別のモデルで指紋が変わらない")
+	}
+}
+
 // 読み込み中の Ctrl-C で ffmpeg が止められ EOF と失敗が返っても、中断として扱う。
 func TestCancelDuringReadIsInterrupt(t *testing.T) {
 	e := newTestEnv(t)

@@ -107,8 +107,12 @@ type TranslationSection struct {
 	BaseURL *strValue `yaml:"base_url"`
 	// 確定原文のまとめ方: pair / line。
 	Strategy *strValue `yaml:"strategy"`
-	// プロンプト形式: chat (既定) / plamo (起動済みの oMLX で PLaMo Translate を使うとき)。
+	// プロンプト形式: chat (既定) / plamo (oMLX で PLaMo Translate を使うとき)。
 	PromptFormat *strValue `yaml:"prompt_format"`
+	// sokki が起動する oMLX に載せる、自分で取得したモデルのディレクトリ (絶対パスか ~/)。
+	ModelDir *strValue `yaml:"model_dir"`
+	// model_dir のモデルに同梱された Python コードの実行を許すか (PLaMo に必要。既定: false)。
+	TrustRemoteCode *boolValue `yaml:"trust_remote_code"`
 	// 確定前の暫定行も仮に訳して表示するか (実験的機能。既定: false)。
 	Interim *boolValue `yaml:"interim"`
 }
@@ -307,7 +311,7 @@ func (f *File) validate(path string) error {
 		for _, entry := range []struct {
 			key string
 			v   *strValue
-		}{{"translation.provider", tr.Provider}, {"translation.base_url", tr.BaseURL}, {"translation.strategy", tr.Strategy}, {"translation.prompt_format", tr.PromptFormat}} {
+		}{{"translation.provider", tr.Provider}, {"translation.base_url", tr.BaseURL}, {"translation.strategy", tr.Strategy}, {"translation.prompt_format", tr.PromptFormat}, {"translation.model_dir", tr.ModelDir}} {
 			if err := requireNonBlank(path, entry.key, entry.v); err != nil {
 				return err
 			}
@@ -320,6 +324,11 @@ func (f *File) validate(path string) error {
 		}
 		if raw, ok := tr.PromptFormat.get(); ok && !validTranslatePromptFormat(strings.TrimSpace(raw)) {
 			return fmt.Errorf("translation.prompt_format の値が不正です: %q (%s)\n対処: chat / plamo のいずれかを指定してください", raw, path)
+		}
+		if raw, ok := tr.ModelDir.get(); ok {
+			if _, err := ExpandModelDir(strings.TrimSpace(raw)); err != nil {
+				return fmt.Errorf("translation.model_dir: %v (%s)", err, path)
+			}
 		}
 	}
 	if llm := f.LLM; llm != nil {
@@ -449,6 +458,7 @@ func (f *File) Apply(cfg *Config) {
 		sm.Final.apply(cfg)
 	}
 	if tr := f.Translation; tr != nil {
+		dirBefore := cfg.TranslateModelDir
 		setString(tr.Mode, &cfg.TranslateMode)
 		setString(tr.Provider, &cfg.TranslateProvider)
 		if v, ok := tr.Model.get(); ok {
@@ -457,6 +467,13 @@ func (f *File) Apply(cfg *Config) {
 		setString(tr.BaseURL, &cfg.TranslateBaseURL)
 		setString(tr.Strategy, &cfg.TranslateStrategy)
 		setString(tr.PromptFormat, &cfg.TranslatePromptFormat)
+		if v, ok := tr.ModelDir.get(); ok {
+			cfg.TranslateModelDir, _ = ExpandModelDir(strings.TrimSpace(v))
+		}
+		if v, ok := tr.TrustRemoteCode.get(); ok {
+			cfg.TranslateTrustRemoteCode = v
+		}
+		cfg.resetTrustOnModelDirChange(dirBefore, tr.TrustRemoteCode != nil)
 		if v, ok := tr.Interim.get(); ok {
 			cfg.TranslateInterim = v
 		}
@@ -471,7 +488,7 @@ func (f *File) Apply(cfg *Config) {
 	}
 	cfg.dropInheritedLLMBaseURL(summaryBefore, f.LLM != nil && f.LLM.BaseURL != nil)
 	tr := f.Translation
-	cfg.dropInheritedTranslationLLM(translateBefore, tr != nil && tr.Model != nil, tr != nil && tr.BaseURL != nil, tr != nil && tr.PromptFormat != nil)
+	cfg.dropInheritedTranslationLLM(translateBefore, tr != nil && tr.Model != nil, tr != nil && tr.BaseURL != nil, tr != nil && tr.PromptFormat != nil, tr != nil && tr.ModelDir != nil)
 }
 
 // setDuration は時間の文字列を反映する (検証は validate 済み)。

@@ -2,6 +2,8 @@ package config
 
 import (
 	"fmt"
+	"os"
+	"path/filepath"
 	"strings"
 )
 
@@ -69,7 +71,7 @@ func validTranslateStrategy(s string) bool {
 // llm.provider / summary.provider でも) のに、同じ層で translation.model / base_url を
 // 指定していなければ、下の層のモデル・URL は別の provider 向けなので引き継がない。
 // プロンプト形式もモデルに合わせたものなので、同じ層で指定していなければ引き継がない。
-func (c *Config) dropInheritedTranslationLLM(before string, modelInLayer, urlInLayer, formatInLayer bool) {
+func (c *Config) dropInheritedTranslationLLM(before string, modelInLayer, urlInLayer, formatInLayer, dirInLayer bool) {
 	if c.effectiveTranslateProvider() == before {
 		return
 	}
@@ -82,6 +84,46 @@ func (c *Config) dropInheritedTranslationLLM(before string, modelInLayer, urlInL
 	if !formatInLayer {
 		c.TranslatePromptFormat = ""
 	}
+	// 自分で取得したモデルと、そのコードの実行許可も provider に合わせたもの。
+	if !dirInLayer {
+		c.TranslateModelDir, c.TranslateTrustRemoteCode = "", false
+	}
+}
+
+// resetTrustOnModelDirChange は 1 つの層を重ねた後に呼ぶ。その層で model_dir が別のモデルに
+// 変わったのに、同じ層で trust_remote_code を指定していなければ、下の層の許可は前のモデルの
+// ものなので引き継がない (別のモデルの Python コードを明示の許可なしに実行させない)。
+func (c *Config) resetTrustOnModelDirChange(beforeDir string, trustInLayer bool) {
+	if c.TranslateModelDir != beforeDir && !trustInLayer {
+		c.TranslateTrustRemoteCode = false
+	}
+}
+
+// ExpandModelDir は translation.model_dir を絶対パスにする。「~/」はホームディレクトリ。
+// 設定ファイルと CLI で基準が変わらないよう、相対パスは受け付けない。
+func ExpandModelDir(p string) (string, error) {
+	if p == "" {
+		return "", nil
+	}
+	if p == "~" || strings.HasPrefix(p, "~/") {
+		home, err := os.UserHomeDir()
+		if err != nil {
+			return "", fmt.Errorf("ホームディレクトリが分かりません: %w", err)
+		}
+		p = filepath.Join(home, p[1:])
+	}
+	if !filepath.IsAbs(p) {
+		return "", fmt.Errorf("絶対パスか ~/ で始まるパスを指定してください (%q)", p)
+	}
+	return filepath.Clean(p), nil
+}
+
+// TranslateModelID は translation.model_dir のモデルに oMLX が付ける ID (ディレクトリ名)。
+func (c Config) TranslateModelID() string {
+	if c.TranslateModelDir == "" {
+		return ""
+	}
+	return filepath.Base(c.TranslateModelDir)
 }
 
 func (c Config) effectiveTranslateProvider() string {
@@ -103,6 +145,14 @@ func (c Config) effectiveTranslateProvider() string {
 func (c Config) TranslationLLM() (provider, model, url string) {
 	provider = c.effectiveTranslateProvider()
 	url = c.TranslateBaseURL
+	if provider == ProviderOMLX && c.TranslateModelDir != "" {
+		// 自分で取得したモデルを sokki が起動する oMLX に載せる。共通の llm.base_url は使わない。
+		model = c.TranslateModelID()
+		if c.TranslateModelSet && c.TranslateModel != "" {
+			model = c.TranslateModel // 検証で model_dir の名前と一致するか確かめる
+		}
+		return provider, model, url
+	}
 	if url == "" && provider == ProviderOllama {
 		url = c.OllamaURL
 	}
@@ -150,8 +200,11 @@ func (c Config) ValidateTranslation() error {
 	if !validTranslatePromptFormat(c.TranslatePromptFormat) {
 		return fmt.Errorf("翻訳のプロンプト形式 %q は未対応です (chat / plamo)", c.TranslatePromptFormat)
 	}
-	if c.TranslatePromptFormat == TranslatePromptPLaMo && (provider != ProviderOMLX || url == "") {
-		return fmt.Errorf("translation.prompt_format: plamo は、PLaMo Translate を載せた起動済みの oMLX を translation.provider: omlx と translation.base_url で指定したときだけ使えます (sokki は PLaMo を取得しません)")
+	if err := c.validateTranslateModelDir(provider, model, url); err != nil {
+		return err
+	}
+	if c.TranslatePromptFormat == TranslatePromptPLaMo && (provider != ProviderOMLX || url == "" && c.TranslateModelDir == "") {
+		return fmt.Errorf("translation.prompt_format: plamo は、translation.provider: omlx で、PLaMo Translate を translation.model_dir (sokki が起動) か translation.base_url (起動済みの oMLX) で指定したときだけ使えます (sokki は PLaMo を取得しません)")
 	}
 	if provider == ProviderClaude && url != "" {
 		return fmt.Errorf("translation.base_url は claude では使えません (ollama / omlx のみ)")
@@ -160,6 +213,35 @@ func (c Config) ValidateTranslation() error {
 	// (翻訳がどの AI を使うか曖昧になるため)。translation.provider を指定すれば併用できる。
 	if c.TranslateProvider == "" && len(c.SummaryCommand) != 0 {
 		return fmt.Errorf("翻訳有効時は summary.command を併用できません (translation.provider で翻訳の AI を指定すれば併用できます)")
+	}
+	return nil
+}
+
+// validateTranslateModelDir は translation.model_dir と trust_remote_code の組み合わせを確かめる。
+func (c Config) validateTranslateModelDir(provider, model, url string) error {
+	if c.TranslateModelDir == "" {
+		if c.TranslateTrustRemoteCode {
+			return fmt.Errorf("translation.trust_remote_code は translation.model_dir と一緒に指定してください")
+		}
+		return nil
+	}
+	if _, err := ExpandModelDir(c.TranslateModelDir); err != nil {
+		return fmt.Errorf("translation.model_dir: %v", err)
+	}
+	if provider != ProviderOMLX {
+		return fmt.Errorf("translation.model_dir は translation.provider: omlx のときだけ使えます")
+	}
+	if url != "" {
+		return fmt.Errorf("translation.model_dir と translation.base_url は同時に指定できません (model_dir は sokki が oMLX を起動、base_url は起動済みの oMLX を使う)")
+	}
+	if model != c.TranslateModelID() {
+		return fmt.Errorf("translation.model (%q) は translation.model_dir のディレクトリ名 (%q) と一致させるか、省略してください", model, c.TranslateModelID())
+	}
+	if _, err := os.Stat(filepath.Join(c.TranslateModelDir, "config.json")); err != nil {
+		return fmt.Errorf("translation.model_dir にモデルが見つかりません (%s に config.json がありません)\n対処: Hugging Face から取得したモデルのディレクトリを指定してください", c.TranslateModelDir)
+	}
+	if c.TranslatePromptFormat == TranslatePromptPLaMo && !c.TranslateTrustRemoteCode {
+		return fmt.Errorf("PLaMo Translate の読み込みには、モデルに同梱された Python コードの実行が必要です\n対処: コードを確認したうえで translation.trust_remote_code: true を指定してください")
 	}
 	return nil
 }
