@@ -79,6 +79,9 @@ func TranscribeFiles(ctx context.Context, cfg config.Config, opts FileOptions, c
 	if err := cfg.ValidateLLM(); err != nil {
 		return FileReport{}, err
 	}
+	if err := cfg.ValidateSummaryFinal(); err != nil {
+		return FileReport{}, err
+	}
 	if err := cfg.ValidateTranslation(); err != nil {
 		return FileReport{}, err
 	}
@@ -558,10 +561,19 @@ func (r *fileRunner) transcribe(ctx context.Context, path, label, name string) (
 		if !res.interrupted && !failed() {
 			r.con.Info("%s: 最後の要約を作成しています...", label)
 			state := worker.Final(context.Background())
-			if state != summarizer.StateDone {
-				fail("要約を作成できませんでした (%s): %s", state, worker.Status().LastError)
+			if worker.Status().FinalProvider != "" {
+				r.con.Info("%s: 最終モデル (%s) で会議全体を読み直しています...", label, worker.Status().FinalProvider)
 			}
-			res.extra += "、要約あり"
+			// Ctrl-C (ctx の取消) で書き直しも止める。そのファイルは完了扱いにしない。
+			rewrite := worker.Rewrite(ctx)
+			switch {
+			case rewrite == "" && state != summarizer.StateDone:
+				fail("要約を作成できませんでした (%s): %s", state, worker.Status().LastError)
+			case rewrite != "" && rewrite != summarizer.StateDone:
+				fail("最終モデルで要約を作成できませんでした (%s): %s", rewrite, worker.Status().RewriteError)
+			default:
+				res.extra += "、要約あり"
+			}
 		}
 		worker.CloseProvider()
 	}

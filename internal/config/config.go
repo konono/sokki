@@ -127,6 +127,15 @@ type Config struct {
 	// SummaryUpdate は会議中の更新のしかた (summary.update)。whole は毎回会議ボード全体を
 	// 書き直す (既定)、topic は今の話題だけを書き直す。
 	SummaryUpdate string
+	// 会議終了時だけに使う要約 (summary.final)。SummaryFinalProvider か
+	// SummaryFinalCommand があれば、会議終了時に会議全体を読み直して書き直す。
+	SummaryFinalProvider string
+	SummaryFinalModel    string
+	// SummaryFinalURL は ollama / omlx の URL (summary.final.base_url)。
+	SummaryFinalURL     string
+	SummaryFinalCommand []string
+	// SummaryFinalTimeout は最終要約 1 回の上限 (0 なら既定)。
+	SummaryFinalTimeout time.Duration
 
 	// Optional English-to-Japanese live translation. Empty means disabled.
 	TranslateMode string

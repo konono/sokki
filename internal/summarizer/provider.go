@@ -64,6 +64,8 @@ type ExecProvider struct {
 	Label string
 	// Timeout は 1 回の呼び出しの上限。
 	Timeout time.Duration
+	// FinalTimeout は最終要約 (Input.Final) 1 回の上限。0 なら Timeout。
+	FinalTimeout time.Duration
 }
 
 // Name は表示用の名前を返す。
@@ -83,6 +85,9 @@ func (p *ExecProvider) Summarize(ctx context.Context, in Input) (Output, error) 
 		return Output{}, fmt.Errorf("要約コマンドが設定されていません")
 	}
 	timeout := p.Timeout
+	if in.Final && p.FinalTimeout > 0 {
+		timeout = p.FinalTimeout
+	}
 	if timeout <= 0 {
 		timeout = 60 * time.Second
 	}

@@ -321,6 +321,18 @@ func (l *live) SummarySnapshot() summarizer.Snapshot {
 	}
 }
 
+// SummaryTranscript は会議全体の確定発言を返す (summarizer.TranscriptSource)。
+// 最終モデルが会議全体を読み直して書き直すときに使う。
+func (l *live) SummaryTranscript() []summarizer.Line {
+	l.mu.RLock()
+	defer l.mu.RUnlock()
+	lines := make([]summarizer.Line, 0, len(l.lines))
+	for _, ln := range l.lines {
+		lines = append(lines, summarizer.Line{Index: ln.Index, At: ln.At, Text: ln.Text})
+	}
+	return lines
+}
+
 // PublishSummary は自動要約の結果を反映する (summarizer.Source)。
 //
 // 基準の版が進んでいれば反映せず、呼び出し側に読み直させる。
@@ -372,6 +384,18 @@ func summaryToMap(s summarizer.Status) map[string]any {
 	}
 	if s.FinalState != "" {
 		out["final_state"] = string(s.FinalState)
+	}
+	// 最終モデル (summary.final) を使う場合だけ。
+	for k, v := range map[string]string{
+		"final_provider":        s.FinalProvider,
+		"final_readiness":       s.FinalReadiness,
+		"final_readiness_error": s.FinalReadinessError,
+		"final_rewrite":         string(s.RewriteState),
+		"final_rewrite_error":   s.RewriteError,
+	} {
+		if v != "" {
+			out[k] = v
+		}
 	}
 	return out
 }

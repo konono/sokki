@@ -15,7 +15,7 @@ import (
 const ollamaKeepAlive = "5m"
 
 // NewOllamaProvider は起動済みの loopback Ollama (/api/chat) で要約する provider を作る。
-func NewOllamaProvider(model, rawURL string) (*LocalProvider, error) {
+func NewOllamaProvider(model, rawURL string, opts ...LocalOption) (*LocalProvider, error) {
 	model = strings.TrimSpace(model)
 	if model == "" {
 		return nil, fmt.Errorf("Ollama 要約には --summary-model または summary.model が必要です")
@@ -24,8 +24,9 @@ func NewOllamaProvider(model, rawURL string) (*LocalProvider, error) {
 	if err != nil {
 		return nil, err
 	}
-	b := &ollamaBackend{endpoint: u.String() + "/api/chat", model: model, client: localhttp.Client(localStartupLimit)}
-	return newLocalProvider("ollama", b), nil
+	o := applyLocalOptions(opts)
+	b := &ollamaBackend{endpoint: u.String() + "/api/chat", model: model, client: localhttp.Client(o.clientTimeout())}
+	return newLocalProvider("ollama", b, o), nil
 }
 
 type ollamaBackend struct {

@@ -254,7 +254,8 @@ func (v *view) setAutoSummary(on bool) {
 // startSummarizer は自動要約ワーカーを用意する。
 //
 // 無効なら nil, nil。プロバイダーを用意できない場合はエラーを返すが、
-// 録音は続ける (黙って無効化しない)。
+// 録音は続ける (黙って無効化しない)。最終モデル (summary.final) を用意
+// できない場合も同様に起動しない (完成版を作るつもりで速報版だけになるのを防ぐ)。
 func startSummarizer(cfg config.Config, lv *live) (*summarizer.Worker, error) {
 	if !cfg.AutoSummary {
 		lv.SetSummaryStatus(func() summarizer.Status {
@@ -262,55 +263,101 @@ func startSummarizer(cfg config.Config, lv *live) (*summarizer.Worker, error) {
 		})
 		return nil, nil
 	}
-	if cfg.SummaryProvider == config.ProviderOllama || cfg.SummaryProvider == config.ProviderOMLX {
-		if len(cfg.SummaryCommand) != 0 {
-			err := fmt.Errorf("summary.provider=%s と summary.command は同時に指定できません", cfg.SummaryProvider)
-			lv.SetSummaryStatus(func() summarizer.Status { return summarizer.DisabledStatus(err.Error()) })
-			return nil, err
+	scfg := summaryConfig(cfg)
+	// CLI の provider の会議中 1 回の上限 (従来どおり最終要約の既定値と同じ)。
+	liveTimeout := scfg.FinalTimeout
+	// 最終モデルを使わない場合だけ、summary.final.timeout を会議中と同じ AI の最終要約に使う。
+	liveFinal := time.Duration(0)
+	if !cfg.HasSummaryFinal() {
+		liveFinal = cfg.SummaryFinalLimit()
+		if liveFinal > 0 {
+			scfg.FinalTimeout = liveFinal
 		}
-		var p *summarizer.LocalProvider
-		var err error
-		if cfg.SummaryProvider == config.ProviderOMLX {
-			p, err = summarizer.NewOMLXProvider(cfg.SummaryModel, cfg.SummaryBaseURL)
-		} else {
-			p, err = summarizer.NewOllamaProvider(cfg.SummaryModel, cfg.OllamaURL)
-		}
-		if err != nil {
-			lv.SetSummaryStatus(func() summarizer.Status { return summarizer.DisabledStatus(err.Error()) })
-			return nil, err
-		}
-		w := summarizer.New(lv, p, summaryConfig(cfg))
-		lv.SetSummaryStatus(w.Status)
-		return w, nil
 	}
-	command := cfg.SummaryCommand
+	p, err := buildSummaryProvider(summaryProviderSpec{
+		provider: cfg.SummaryProvider, model: cfg.SummaryModel, command: cfg.SummaryCommand,
+		url: summaryLiveURL(cfg), timeout: liveTimeout, finalTimeout: liveFinal,
+		key: "summary", hint: "--summary-provider",
+	})
+	if err != nil {
+		lv.SetSummaryStatus(func() summarizer.Status { return summarizer.DisabledStatus(err.Error()) })
+		return nil, err
+	}
+	var final summarizer.Provider
+	if cfg.HasSummaryFinal() {
+		provider, model, url := cfg.SummaryFinalLLM()
+		limit := cfg.SummaryFinalLimit()
+		final, err = buildSummaryProvider(summaryProviderSpec{
+			provider: provider, model: model, command: cfg.SummaryFinalCommand,
+			url: url, timeout: limit, finalTimeout: limit, key: "summary.final", hint: "summary.final.provider",
+		})
+		if err != nil {
+			closeSummaryProvider(p)
+			err = fmt.Errorf("最終モデル: %w", err)
+			lv.SetSummaryStatus(func() summarizer.Status { return summarizer.DisabledStatus(err.Error()) })
+			return nil, err
+		}
+	}
+	w := summarizer.New(lv, p, scfg)
+	if final != nil {
+		w.SetFinalProvider(final, cfg.SummaryFinalLimit())
+	}
+	lv.SetSummaryStatus(w.Status)
+	return w, nil
+}
+
+// summaryProviderSpec は要約 provider 1 つ分の設定。
+type summaryProviderSpec struct {
+	provider, model, url string
+	command              []string
+	// timeout は CLI の provider の 1 回の上限、finalTimeout は最終要約 1 回の上限
+	// (0 なら各 provider の既定)。
+	timeout, finalTimeout time.Duration
+	// key はエラーに出す設定の場所 (summary / summary.final)、hint は変更方法の案内。
+	key, hint string
+}
+
+func summaryLiveURL(cfg config.Config) string {
+	if cfg.SummaryProvider == config.ProviderOMLX {
+		return cfg.SummaryBaseURL
+	}
+	return cfg.OllamaURL
+}
+
+// buildSummaryProvider は会議中の要約と最終モデルに共通の provider を作る。
+func buildSummaryProvider(s summaryProviderSpec) (summarizer.Provider, error) {
+	if s.provider == config.ProviderOllama || s.provider == config.ProviderOMLX {
+		if len(s.command) != 0 {
+			return nil, fmt.Errorf("%s.provider=%s と %s.command は同時に指定できません", s.key, s.provider, s.key)
+		}
+		opts := []summarizer.LocalOption{summarizer.WithFinalLimit(s.finalTimeout)}
+		if s.provider == config.ProviderOMLX {
+			return summarizer.NewOMLXProvider(s.model, s.url, opts...)
+		}
+		return summarizer.NewOllamaProvider(s.model, s.url, opts...)
+	}
+	command := s.command
 	if len(command) == 0 {
 		var err error
-		command, err = summarizer.Preset(cfg.SummaryProvider, cfg.SummaryModel)
+		command, err = summarizer.Preset(s.provider, s.model)
 		if err != nil {
-			lv.SetSummaryStatus(func() summarizer.Status {
-				return summarizer.DisabledStatus(err.Error())
-			})
 			return nil, err
 		}
 	}
 	if _, err := exec.LookPath(command[0]); err != nil {
-		msg := fmt.Sprintf("要約に使う %s が見つかりません", command[0])
-		lv.SetSummaryStatus(func() summarizer.Status {
-			return summarizer.DisabledStatus(msg)
-		})
-		return nil, fmt.Errorf("%s\n対処: インストールするか --summary-provider で変更してください", msg)
+		return nil, fmt.Errorf("要約に使う %s が見つかりません\n対処: インストールするか %s で変更してください", command[0], s.hint)
 	}
+	label := s.provider
+	if label == "" {
+		label = command[0]
+	}
+	return &summarizer.ExecProvider{Command: command, Label: label, Timeout: s.timeout, FinalTimeout: s.finalTimeout}, nil
+}
 
-	scfg := summaryConfig(cfg)
-	p := &summarizer.ExecProvider{
-		Command: command,
-		Label:   cfg.SummaryProvider,
-		Timeout: scfg.FinalTimeout,
+func closeSummaryProvider(p summarizer.Provider) {
+	if c, ok := p.(interface{ Close() }); ok {
+		c.Close()
 	}
-	w := summarizer.New(lv, p, scfg)
-	lv.SetSummaryStatus(w.Status)
-	return w, nil
 }
 
 func summaryConfig(cfg config.Config) summarizer.Config {
