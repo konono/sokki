@@ -44,15 +44,49 @@ type LocalProvider struct {
 	backgroundDone chan struct{}
 	stopBackground context.CancelFunc
 	stopPreload    context.CancelFunc
+	// finalLimit は最終要約 (Input.Final) 1 回の上限。会議中の更新は localRequestLimit。
+	finalLimit time.Duration
 }
 
-func newLocalProvider(name string, b localBackend) *LocalProvider {
+// LocalOption は LocalProvider の作成時の設定。
+type LocalOption func(*localOptions)
+
+type localOptions struct{ finalLimit time.Duration }
+
+// WithFinalLimit は最終要約 1 回の上限を d にする (0 以下なら既定の localRequestLimit)。
+// 会議中の更新は従来どおり localRequestLimit で打ち切るので、遅いモデルを
+// 最終要約だけに使える。
+func WithFinalLimit(d time.Duration) LocalOption {
+	return func(o *localOptions) { o.finalLimit = d }
+}
+
+func applyLocalOptions(opts []LocalOption) localOptions {
+	var o localOptions
+	for _, f := range opts {
+		f(&o)
+	}
+	if o.finalLimit <= 0 {
+		o.finalLimit = localRequestLimit
+	}
+	return o
+}
+
+// clientTimeout は HTTP クライアントの上限 (起動待ちと最終要約の長いほう)。
+func (o localOptions) clientTimeout() time.Duration {
+	if o.finalLimit > localStartupLimit {
+		return o.finalLimit
+	}
+	return localStartupLimit
+}
+
+func newLocalProvider(name string, b localBackend, o localOptions) *LocalProvider {
 	ctx, cancel := context.WithCancel(context.Background())
 	preloadCtx, cancelPreload := context.WithTimeout(ctx, localStartupLimit)
 	p := &LocalProvider{
 		name: name, backend: b, state: "loading",
 		readyDone: make(chan struct{}), backgroundDone: make(chan struct{}),
 		stopBackground: cancel, stopPreload: cancelPreload,
+		finalLimit: o.finalLimit,
 	}
 	go p.background(ctx, preloadCtx)
 	return p
@@ -163,7 +197,11 @@ func (p *LocalProvider) Summarize(ctx context.Context, in Input) (Output, error)
 		}
 		return Output{}, fmt.Errorf("%s モデルを準備中です", label)
 	}
-	requestCtx, cancel := context.WithTimeout(ctx, localRequestLimit)
+	limit := localRequestLimit
+	if in.Final {
+		limit = p.finalLimit
+	}
+	requestCtx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	p.requestMu.Lock()
 	text, err := p.backend.summarize(requestCtx, BuildPrompt(in))

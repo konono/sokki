@@ -48,13 +48,15 @@ type fakeRecorder struct {
 	cur       board.Board
 	published []board.Board
 	stopped   bool
+	// summary は録音中の自動要約の状態 (OpStatus の Summary)。
+	summary map[string]any
 }
 
 func (f *fakeRecorder) Handle(req ipc.Request) ipc.Response {
 	switch req.Op {
 	case ipc.OpStatus:
 		return ipc.Response{OK: true, State: "recording", NextFrom: len(f.lines),
-			Interim: f.interim, SummaryVersion: f.cur.Version}
+			Interim: f.interim, SummaryVersion: f.cur.Version, Summary: f.summary}
 	case ipc.OpTranscript, ipc.OpContext:
 		from := req.From
 		if from > len(f.lines) {
@@ -1170,4 +1172,49 @@ func mustCall(t *testing.T, s *Server, name string, args map[string]any) map[str
 		t.Fatalf("%s: %v", name, err)
 	}
 	return out
+}
+
+// 最終モデル (summary.final) の結果が、録音中は IPC 経由で、停止後は記録から get_status に出ること。
+func TestStatusExposesFinalRewrite(t *testing.T) {
+	useStateDir(t)
+	rec := &fakeRecorder{summary: map[string]any{
+		"enabled": true, "final_provider": "omlx", "final_readiness": "ready", "final_rewrite": "running",
+	}}
+	liveSession(t, rec)
+	out, err := call(t, New(&mockLauncher{}), "get_status", map[string]any{"id": "m1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum, _ := out["summary"].(map[string]any)
+	if sum["final_readiness"] != "ready" || sum["final_rewrite"] != "running" || sum["final_provider"] != "omlx" {
+		t.Errorf("録音中の最終モデルの状態が出ない: %+v", sum)
+	}
+
+	r := &session.Record{
+		ID: "fin-rw", PID: 999999, State: session.StateStopped, StartedAt: time.Now(),
+		MuxSession: testMux, TranscriptPath: "/tmp/x.txt", FinalSummary: "done", FinalRewrite: "timeout",
+	}
+	if err := session.Save(r); err != nil {
+		t.Fatal(err)
+	}
+	out, err = call(t, New(&mockLauncher{}), "get_status", map[string]any{"id": r.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum, _ = out["summary"].(map[string]any)
+	if sum["final_rewrite"] != "timeout" || sum["final_state"] != "done" {
+		t.Errorf("停止後の書き直しの結果が出ない: %+v", sum)
+	}
+	if _, ok := sum["final_readiness"]; ok {
+		t.Error("停止後に準備状態を返した (録音中だけ)")
+	}
+	// 最終モデルを使っていない記録には final_rewrite を出さない。
+	r.ID, r.FinalRewrite = "fin-none", ""
+	if err := session.Save(r); err != nil {
+		t.Fatal(err)
+	}
+	out, _ = call(t, New(&mockLauncher{}), "get_status", map[string]any{"id": r.ID})
+	if sum, _ = out["summary"].(map[string]any); sum["final_rewrite"] != nil {
+		t.Errorf("最終モデルなしで final_rewrite: %+v", sum)
+	}
 }
