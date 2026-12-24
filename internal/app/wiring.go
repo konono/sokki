@@ -327,6 +327,7 @@ func summaryConfig(cfg config.Config) summarizer.Config {
 	if cfg.SummaryMaxChars > 0 {
 		scfg.MaxChars = cfg.SummaryMaxChars
 	}
+	scfg.TopicUpdate = cfg.SummaryUpdate == config.SummaryUpdateTopic
 	return scfg
 }
 

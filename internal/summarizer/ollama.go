@@ -37,12 +37,12 @@ func (b *ollamaBackend) label() string { return "Ollama" }
 func (b *ollamaBackend) closeIdle()    { b.client.CloseIdleConnections() }
 
 func (b *ollamaBackend) warm(ctx context.Context) error {
-	_, err := b.chat(ctx, []map[string]string{}, false)
+	_, err := b.chat(ctx, []map[string]string{}, nil)
 	return err
 }
 
-func (b *ollamaBackend) summarize(ctx context.Context, prompt string) (string, error) {
-	r, err := b.chat(ctx, []map[string]string{{"role": "user", "content": prompt}}, true)
+func (b *ollamaBackend) summarize(ctx context.Context, prompt string, schema map[string]any) (string, error) {
+	r, err := b.chat(ctx, []map[string]string{{"role": "user", "content": prompt}}, schema)
 	if err != nil {
 		return "", err
 	}
@@ -60,14 +60,16 @@ type ollamaReply struct {
 	EvalCount int `json:"eval_count"`
 }
 
-func (b *ollamaBackend) chat(ctx context.Context, messages []map[string]string, summary bool) (ollamaReply, error) {
+// chat は schema が nil ならモデルの読み込みだけ (warm)、あれば要約を頼む。
+func (b *ollamaBackend) chat(ctx context.Context, messages []map[string]string, schema map[string]any) (ollamaReply, error) {
+	summary := schema != nil
 	body := map[string]any{
 		"model": b.model, "messages": messages, "stream": false, "think": false,
 		"keep_alive": ollamaKeepAlive,
 		"options":    map[string]any{"temperature": 0, "seed": 42, "num_ctx": 16384, "num_predict": localTokenCap},
 	}
 	if summary {
-		body["format"] = boardSchema()
+		body["format"] = schema
 	}
 	data, err := json.Marshal(body)
 	if err != nil {

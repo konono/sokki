@@ -110,3 +110,18 @@ func TestLLMBaseURLYAMLValidation(t *testing.T) {
 		t.Fatal("blank llm.base_url must be rejected")
 	}
 }
+
+func TestValidateLLMSummaryUpdate(t *testing.T) {
+	for _, v := range []string{SummaryUpdateWhole, SummaryUpdateTopic} {
+		c := Default()
+		c.SummaryUpdate = v
+		if err := c.ValidateLLM(); err != nil {
+			t.Errorf("%q: %v", v, err)
+		}
+	}
+	c := Default()
+	c.SummaryUpdate = "partial"
+	if err := c.ValidateLLM(); err == nil || !strings.Contains(err.Error(), "whole / topic") {
+		t.Errorf("err = %v", err)
+	}
+}

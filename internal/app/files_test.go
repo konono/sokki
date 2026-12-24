@@ -1002,3 +1002,21 @@ func TestSymlinkedModelDirectoryUpdateIsRedone(t *testing.T) {
 		t.Fatalf("中のリンク先の更新で作り直さない: rep=%+v err=%v", rep, err)
 	}
 }
+
+// 今の話題だけ更新する方式は要約の結果が変わるので、完了済みの要約を作り直す。
+// 既定の whole では指紋を変えない (既存の完了版を作り直さない)。
+func TestSummaryUpdateModeChangesFingerprint(t *testing.T) {
+	cfg := config.Default()
+	whole := summaryFingerprint(cfg)
+	cfg.SummaryUpdate = config.SummaryUpdateWhole
+	if summaryFingerprint(cfg) != whole {
+		t.Fatal("whole を明示しただけで指紋が変わった")
+	}
+	cfg.SummaryUpdate = config.SummaryUpdateTopic
+	if summaryFingerprint(cfg) == whole {
+		t.Fatal("topic でも指紋が同じ")
+	}
+	if !summaryConfig(cfg).TopicUpdate || summaryConfig(config.Default()).TopicUpdate {
+		t.Fatal("summary.update が要約の設定に渡っていない")
+	}
+}

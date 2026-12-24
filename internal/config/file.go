@@ -90,6 +90,8 @@ type SummarySection struct {
 	MinInterval *strValue  `yaml:"min_interval"`
 	MaxInterval *strValue  `yaml:"max_interval"`
 	MaxChars    *intValue  `yaml:"max_chars"`
+	// Update は会議中の更新のしかた: whole (毎回全体を書き直す) / topic (今の話題だけ)。
+	Update *strValue `yaml:"update"`
 }
 
 // TranslationSection configures optional live English-to-Japanese translation.
@@ -265,6 +267,12 @@ func (f *File) validate(path string) error {
 		if err := requireNonBlank(path, "summary.provider", sm.Provider); err != nil {
 			return err
 		}
+		if err := requireNonBlank(path, "summary.update", sm.Update); err != nil {
+			return err
+		}
+		if raw, ok := sm.Update.get(); ok && !validSummaryUpdate(strings.TrimSpace(raw)) {
+			return fmt.Errorf("summary.update の値が不正です: %q (%s)\n対処: whole / topic のいずれかを指定してください", raw, path)
+		}
 		for i := range sm.Command {
 			if strings.TrimSpace(sm.Command[i].Value) == "" {
 				return blankValueError(path, fmt.Sprintf("summary.command[%d]", i))
@@ -428,6 +436,9 @@ func (f *File) Apply(cfg *Config) {
 		if v, ok := sm.MaxChars.get(); ok {
 			cfg.SummaryMaxChars = v
 		}
+		if v, ok := sm.Update.get(); ok {
+			cfg.SummaryUpdate = strings.TrimSpace(v)
+		}
 		setDuration(sm.MinInterval, &cfg.SummaryMinWait)
 		setDuration(sm.MaxInterval, &cfg.SummaryMaxWait)
 	}
@@ -507,7 +518,7 @@ var nonNullKeys = map[string][]string{
 	"translation": {"mode", "provider", "model", "base_url", "strategy", "prompt_format", "interim"},
 	"output":      {"directory"},
 	"summary": {"enabled", "provider", "ollama_url", "min_new_lines",
-		"min_interval", "max_interval", "max_chars"},
+		"min_interval", "max_interval", "max_chars", "update"},
 }
 
 // rejectExplicitNulls は `device:` のように値を書かなかったキーを弾く。

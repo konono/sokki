@@ -89,6 +89,8 @@ type fakeProvider struct {
 	delay time.Duration
 	// grow が true なら呼ぶたびに要約を伸ばす。
 	grow bool
+	// inputs は受け取った入力。
+	inputs []Input
 }
 
 func (p *fakeProvider) Name() string { return "fake" }
@@ -104,6 +106,7 @@ func (p *fakeProvider) Summarize(ctx context.Context, in Input) (Output, error) 
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	p.calls++
+	p.inputs = append(p.inputs, in)
 	if p.err != nil {
 		return Output{}, p.err
 	}
@@ -496,6 +499,30 @@ func TestPromptAsksForTitle(t *testing.T) {
 	for _, want := range []string{`"title"`, "title: 週次定例"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("プロンプトに %q が無い", want)
+		}
+	}
+}
+
+// summary.update: topic の設定が要約の入力に渡ること。
+func TestWorkerPassesTopicUpdate(t *testing.T) {
+	for _, topic := range []bool{false, true} {
+		src := &fakeSource{}
+		p := &fakeProvider{grow: true}
+		cfg := testConfig()
+		cfg.MinNewLines = 3
+		cfg.TopicUpdate = topic
+		w := New(src, p, cfg)
+		src.addLines(3)
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+		go w.Run(ctx)
+		waitFor(t, 2*time.Second, func() bool { return p.callCount() >= 1 })
+		w.Stop()
+		cancel()
+		p.mu.Lock()
+		got := p.inputs[0].TopicUpdate
+		p.mu.Unlock()
+		if got != topic {
+			t.Errorf("TopicUpdate = %v, want %v", got, topic)
 		}
 	}
 }
