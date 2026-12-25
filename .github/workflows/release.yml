@@ -11,8 +11,11 @@ permissions:
   contents: read
 
 jobs:
+  # macOS の実行環境は割り当て待ちで打ち切られることが多いため、リリースの必須条件は
+  # Linux と Windows だけにする。macOS 専用のコードはコンパイルと vet で確かめ、
+  # macOS での実行は e2e-ja (必須条件ではない) で確かめる。
   test:
-    runs-on: macos-latest
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-go@v6
@@ -21,6 +24,8 @@ jobs:
           cache: true
       - run: go test ./...
       - run: go vet ./...
+      - name: go vet (darwin)
+        run: GOOS=darwin GOARCH=arm64 go vet ./...
 
   test-windows:
     runs-on: windows-latest
@@ -33,8 +38,11 @@ jobs:
       - run: go vet ./...
       - run: go test ./...
 
-  # 既定の音声認識 (Cohere) を sokki setup で用意し、日本語の実音声を録音時と同じ経路で流す。
+  # macOS での単体テストと、既定の音声認識 (Cohere) の実音声 e2e。
+  # Cohere は sokki setup で用意し、日本語の実音声を録音時と同じ経路で流す。
   # Python 環境とモデル (約 5 GB) はキャッシュし、依存かモデルの版が変わったときだけ取り直す。
+  # macOS の実行環境が割り当てられずに打ち切られてもリリースを止めないよう、
+  # release-please / goreleaser の needs には入れない。
   e2e-ja:
     runs-on: macos-latest
     timeout-minutes: 30
@@ -44,6 +52,7 @@ jobs:
         with:
           go-version: '1.26'
           cache: true
+      - run: go test ./...
       - uses: actions/setup-python@v7
         with:
           python-version: '3.12'
@@ -59,7 +68,7 @@ jobs:
           SOKKI_E2E_COHERE: '1'
 
   release-please:
-    needs: [test, test-windows, e2e-ja]
+    needs: [test, test-windows]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     permissions:
@@ -76,9 +85,10 @@ jobs:
           token: ${{ secrets.RELEASE_PLEASE_TOKEN || github.token }}
 
   goreleaser:
-    needs: [test, test-windows, e2e-ja, release-please]
+    needs: [test, test-windows, release-please]
     if: needs.release-please.outputs.release_created == 'true'
-    runs-on: macos-latest
+    # CGO_ENABLED=0 のクロスコンパイルなので Linux で darwin / windows 向けを作れる。
+    runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
