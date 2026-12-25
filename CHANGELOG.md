@@ -1,5 +1,14 @@
 # Changelog
 
+## [1.2.0](https://github.com/konono/sokki/compare/v1.1.0...v1.2.0) (2026-12-24)
+
+
+### Features
+
+* finish the meeting board with a separate model (summary.final) ([#39](https://github.com/konono/sokki/issues/39)) ([991899e](https://github.com/konono/sokki/commit/991899e1802b23b5f1d9d5c427586277e135661e))
+* rewrite the meeting-board prompt from the incremental comparison (v10) ([#42](https://github.com/konono/sokki/issues/42)) ([2dbec2c](https://github.com/konono/sokki/commit/2dbec2ca4d8ed6fc604f06245114527957258a70))
+* update only the current topics during the meeting (summary.update: topic) ([#43](https://github.com/konono/sokki/issues/43)) ([0bf44dd](https://github.com/konono/sokki/commit/0bf44dde024afbef65cdfc192154576482cbd1d9))
+
 ## [1.1.0](https://github.com/konono/sokki/compare/v1.0.1...v1.1.0) (2026-12-21)
 
 
