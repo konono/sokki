@@ -275,8 +275,9 @@ func TestReplayTranslationLineStrategy(t *testing.T) {
 			t.Fatalf("unit = %+v", v)
 		}
 		// First text comes after the first chunk, done after the second.
-		// Only the order is checked: timer jitter makes exact gaps flaky.
-		if f, d := v.FirstMS(), v.DoneMS(); f < 15 || d <= f {
+		// Only the order is checked: timer jitter makes exact gaps flaky, and both
+		// chunks can be read in one pass (seen on Windows), so equal times are allowed.
+		if f, d := v.FirstMS(), v.DoneMS(); f < 15 || d < f {
 			t.Fatalf("unit %d first=%.0fms done=%.0fms", v.Unit, f, d)
 		}
 	}
@@ -325,7 +326,8 @@ func TestReplayTranslationPairNoGapKeepsSupersededVersion(t *testing.T) {
 		if !v1.Superseded || !v1.DoneAt.IsZero() {
 			t.Fatalf("run %d: version 1 = %+v", i, v1)
 		}
-		if v2.Superseded || v2.FirstAt.IsZero() || !v2.FirstAt.Before(v2.DoneAt) {
+		// Equal times are allowed: both chunks can be read in one pass (seen on Windows).
+		if v2.Superseded || v2.FirstAt.IsZero() || v2.DoneAt.Before(v2.FirstAt) {
 			t.Fatalf("run %d: version 2 first=%v done=%v", i, v2.FirstAt, v2.DoneAt)
 		}
 		if st := run.Summarize(); st.Superseded != 1 || st.Done != 1 {
