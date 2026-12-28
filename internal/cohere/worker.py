@@ -74,6 +74,20 @@ def token_budget(samples):
     return min(MODEL_MAX_TOKENS, math.ceil(seconds * TOKENS_PER_SECOND) + TOKEN_MARGIN)
 
 
+def trim_padding(inputs):
+    mask = inputs.get("attention_mask")
+    features = inputs.get("input_features")
+    if (mask is None or features is None or mask.ndim != 2 or mask.shape[0] != 1
+            or features.ndim != 3 or features.shape[1] != mask.shape[1]):
+        return  # 2 本以上に区切った音声、または (batch, frames, mel) 以外の並び
+    valid = int(mask.sum())
+    if valid == 0 or not bool(mask[0, :valid].all()):
+        return  # 有効な部分が先頭からの連続でない
+    if valid < mask.shape[1]:
+        inputs["input_features"] = features[:, :valid]
+    del inputs["attention_mask"]
+
+
 def choose_device(torch):
     if torch.backends.mps.is_available():
         return "mps"
@@ -115,6 +129,11 @@ class Recognizer:
         budget = token_budget(len(pcm))
         with self.torch.inference_mode():
             inputs = self.processor.apply_transcription_request(pcm, language=self.language)
+            # processor は 1 本の音声でも末尾のパディングを 0 にした attention_mask を返す。
+            # マスクがあるとデコーダが毎トークン cross-attention にマスクを掛け、MPS では
+            # 発話あたりの処理時間が約 2 割増える。特徴量を有効な長さに切り詰めてマスクを外す
+            # (FLEURS の評価では認識結果は変わらなかった)。GPU との同期を避けるため、デバイスへ送る前に行う。
+            trim_padding(inputs)
             inputs = inputs.to(self.model.device, dtype=self.model.dtype)
             outputs = self.model.generate(**inputs, max_new_tokens=budget)
             text = self.processor.decode(
