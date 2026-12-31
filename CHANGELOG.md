@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.1](https://github.com/konono/sokki/compare/v1.2.0...v1.2.1) (2026-12-31)
+
+
+### Performance Improvements
+
+* drop the padding mask for single-chunk audio in the Cohere worker ([#48](https://github.com/konono/sokki/issues/48)) ([a2b89d4](https://github.com/konono/sokki/commit/a2b89d4a2484dc1afb9adc6b84a127b1d68ad430))
+
 ## [1.2.0](https://github.com/konono/sokki/compare/v1.1.0...v1.2.0) (2026-12-24)
 
 
